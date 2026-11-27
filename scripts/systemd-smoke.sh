@@ -24,6 +24,7 @@ Description=OWLD smoke test
 [Service]
 Type=simple
 ExecStart=$owld
+Environment=HOME=/root
 Environment=XDG_RUNTIME_DIR=/run
 Restart=on-failure
 RestartSec=1
