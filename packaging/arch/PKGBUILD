@@ -1,0 +1,26 @@
+# Maintainer: OWLD contributors
+pkgname=owld
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="Low-resource live wallpaper engine for Wayland"
+arch=('x86_64' 'aarch64')
+url="https://github.com/12errh/owld"
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'wayland')
+makedepends=('cargo')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  cargo build --release --locked
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  install -Dm755 target/release/owld "$pkgdir/usr/bin/owld"
+  install -Dm755 target/release/owlctl "$pkgdir/usr/bin/owlctl"
+  install -Dm644 packaging/systemd/owld.service \
+    "$pkgdir/usr/lib/systemd/user/owld.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

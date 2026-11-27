@@ -1,37 +1,38 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/owe-core",
-  "crates/owe-ipc",
-  "crates/owe-media",
-  "crates/owe-render",
-  "crates/owe-shell-hyprland",
-  "crates/owe-shell-caelestia",
-  "crates/owe-shell-generic",
-  "crates/owed",
-  "crates/owectl",
+  "crates/owld-core",
+  "crates/owld-ipc",
+  "crates/owld-media",
+  "crates/owld-render",
+  "crates/owld-shell-hyprland",
+  "crates/owld-shell-caelestia",
+  "crates/owld-shell-generic",
+  "crates/owld",
+  "crates/owlctl",
+  "crates/owld-bench",
 ]
 # The Tauri app is deliberately NOT a workspace member: it pulls the whole
 # webkit/GTK stack, which would slow down rustfmt/clippy/nextest for the daemon
-# crates and force every CI job to install GTK. It depends on `owe-ipc` by path
+# crates and force every CI job to install GTK. It depends on `owld-ipc` by path
 # (ARCHITECTURE §2) and is built, linted, and tested by its own CI job.
 exclude = ["app/src-tauri"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/12errh/owe"
-authors = ["OWE contributors"]
+repository = "https://github.com/12errh/owld"
+authors = ["OWLD contributors"]
 
 [workspace.dependencies]
-owe-core = { path = "crates/owe-core", version = "0.3.0" }
-owe-ipc = { path = "crates/owe-ipc", version = "0.3.0" }
-owe-media = { path = "crates/owe-media", version = "0.3.0" }
-owe-render = { path = "crates/owe-render", version = "0.3.0" }
-owe-shell-hyprland = { path = "crates/owe-shell-hyprland", version = "0.3.0" }
-owe-shell-caelestia = { path = "crates/owe-shell-caelestia", version = "0.3.0" }
+owld-core = { path = "crates/owld-core", version = "0.4.0" }
+owld-ipc = { path = "crates/owld-ipc", version = "0.4.0" }
+owld-media = { path = "crates/owld-media", version = "0.4.0" }
+owld-render = { path = "crates/owld-render", version = "0.4.0" }
+owld-shell-hyprland = { path = "crates/owld-shell-hyprland", version = "0.4.0" }
+owld-shell-caelestia = { path = "crates/owld-shell-caelestia", version = "0.4.0" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -1,0 +1,25 @@
+[package]
+name = "owlctl"
+description = "OWLD control CLI: talks to the owld daemon over the IPC socket."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "owlctl"
+path = "src/main.rs"
+
+[dependencies]
+owld-core = { workspace = true }
+owld-ipc = { workspace = true }
+clap = { workspace = true }
+serde_json = { workspace = true }
+
+[lints.rust]
+missing_debug_implementations = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

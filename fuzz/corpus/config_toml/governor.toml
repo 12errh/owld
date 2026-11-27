@@ -1,0 +1,39 @@
+schema = 1
+
+[shell]
+backend = "auto"
+detect_order = ["caelestia", "hyprland", "generic-layer-shell"]
+
+[render]
+fit = "fill"
+allow_transitions = ["none", "fade", "wipe"]
+[render.default_transition]
+name = "fade"
+duration_ms = 300
+fps = 60
+
+[media.cache]
+animated_frame_cap_mb = 32
+compression = "lz4"
+
+[governor]
+dpms_off = "dim"
+eco_mode = true
+[governor.fullscreen]
+focused = { fps = 30 }
+others = "ignore"
+[governor.battery]
+on_battery = "pause"
+[governor.idle]
+after_secs = 600
+action = "static"
+[governor.cpu_busy]
+pct = 85
+for_secs = 5
+action = "pause"
+
+[library]
+paths = ["/data/walls"]
+
+[outputs."DP-1"]
+fps_cap = 60

@@ -1,4 +1,4 @@
-# pnpm settings for the OWE app.
+# pnpm settings for the OWLD app.
 #
 # This file is the only place pnpm reads install-script policy from: the `pnpm`
 # field in package.json has been ignored since pnpm 10, and pnpm 11 uses the

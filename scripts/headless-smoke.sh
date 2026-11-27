@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Headless-Wayland smoke test (docs/IMPLEMENTATION-PLAN.md, P0 gate).
+# Headless-Wayland smoke test (P0 gate).
 #
 # What it proves today (P0):
 #   1. a headless wlroots compositor can be started in a sandbox
 #   2. a Wayland client can connect and enumerate globals (layer-shell included)
-#   3. `owed` validates config, serves IPC, answers `hello`, and shuts down cleanly
+#   3. `owld` validates config, serves IPC, answers `hello`, and shuts down cleanly
 #
 # What it deliberately does NOT prove yet: surface creation and rendering. There
 # is no surface code before P1, and asserting "a surface appeared" without one
@@ -35,8 +35,8 @@ esac
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"
-owe="$root/target/debug/owed"
-ctl="$root/target/debug/owectl"
+owld="$root/target/debug/owld"
+ctl="$root/target/debug/owlctl"
 
 compositor_pid=""
 daemon_pid=""
@@ -51,7 +51,7 @@ trap cleanup EXIT
 fail() {
   echo "[smoke] FAIL: $*" >&2
   [ -f "$work/sway.log" ] && { echo "--- sway.log ---"; tail -30 "$work/sway.log"; }
-  [ -f "$work/owed.log" ] && { echo "--- owed.log ---"; tail -30 "$work/owed.log"; }
+  [ -f "$work/owld.log" ] && { echo "--- owld.log ---"; tail -30 "$work/owld.log"; }
   # An empty sway.log is itself a diagnostic: it means the compositor process
   # never got far enough to log, or never started. Show whether the process is
   # even alive and whether the binary could run at all, so CI failures stop
@@ -82,7 +82,7 @@ export HOME="$work/home"
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$HOME"
 chmod 700 "$XDG_RUNTIME_DIR"
 
-[ -x "$owe" ] || fail "missing $owe — run: cargo build --workspace"
+[ -x "$owld" ] || fail "missing $owld — run: cargo build --workspace"
 [ -x "$ctl" ] || fail "missing $ctl — run: cargo build --workspace"
 
 # --- compositor --------------------------------------------------------------
@@ -136,7 +136,7 @@ else
   [ -n "$wayland_socket" ] || fail "compositor never created any wayland-* socket"
   echo "[smoke] compositor up: $wayland_socket"
   # Session mode exports this above; headless mode must too, or every client
-  # after this point (wayland-info, owed) has no display to connect to. Found in
+  # after this point (wayland-info, owld) has no display to connect to. Found in
   # CI run 8: the compositor was up at wayland-1 and the probe still failed.
   export WAYLAND_DISPLAY="$wayland_socket"
 fi
@@ -170,20 +170,20 @@ else
 fi
 
 # --- daemon + CLI round trip -------------------------------------------------
-echo "[smoke] owed --check-config (shipped example)"
-"$owe" --check-config --config "$root/docs/examples/config.toml" \
+echo "[smoke] owld --check-config (shipped example)"
+"$owld" --check-config --config "$root/examples/config.toml" \
   || fail "--check-config rejected the shipped example"
 
-echo "[smoke] starting owed"
-"$owe" --config "$root/docs/examples/config.toml" >"$work/owed.log" 2>&1 &
+echo "[smoke] starting owld"
+"$owld" --config "$root/examples/config.toml" >"$work/owld.log" 2>&1 &
 daemon_pid=$!
 
-# Starting `owed` is not instant on a machine with no GPU: Vulkan is probed,
+# Starting `owld` is not instant on a machine with no GPU: Vulkan is probed,
 # found wanting (Zink cannot create an instance), and the compositor falls back
 # to a software path. That took over 10 s on a loaded runner once and failed this
 # check, so the budget is a startup-sanity number, not a latency gate — NFR-PERF-1
 # is measured by scripts/idle-cpu.sh, not here.
-socket="$XDG_RUNTIME_DIR/owe/socket"
+socket="$XDG_RUNTIME_DIR/owld/socket"
 waited=0
 for _ in $(seq 1 600); do
   [ -S "$socket" ] && break
@@ -191,27 +191,27 @@ for _ in $(seq 1 600); do
   waited=$((waited + 1))
 done
 if [ ! -S "$socket" ]; then
-  fail "owed never listened on $socket after $((waited / 10)) s"
+  fail "owld never listened on $socket after $((waited / 10)) s"
 fi
-echo "[smoke] owed is listening after $((waited / 10)) s"
+echo "[smoke] owld is listening after $((waited / 10)) s"
 
 mode="$(stat -c '%a' "$socket")"
 [ "$mode" = "600" ] || fail "socket mode is $mode, expected 600"
 
-echo "[smoke] owectl hello"
-"$ctl" hello | tee "$work/hello.txt" || fail "owectl hello failed"
+echo "[smoke] owlctl hello"
+"$ctl" hello | tee "$work/hello.txt" || fail "owlctl hello failed"
 # Any 1.x minor is a pass: minors are additive by design (a new capability field
 # must not require a protocol bump), and pinning the exact minor here meant this
 # check failed the moment a later phase added one.
 grep -qE 'ipc schema 1\.[0-9]+' "$work/hello.txt" || fail "hello did not report an ipc schema 1.x"
 
-echo "[smoke] owectl kill"
-"$ctl" kill >/dev/null || fail "owectl kill failed"
+echo "[smoke] owlctl kill"
+"$ctl" kill >/dev/null || fail "owlctl kill failed"
 
 exit_code=0
 wait "$daemon_pid" || exit_code=$?
 daemon_pid=""
-[ "$exit_code" = "0" ] || fail "owed exited with $exit_code instead of 0"
+[ "$exit_code" = "0" ] || fail "owld exited with $exit_code instead of 0"
 
 if [ "$probe" = "ok" ]; then
   echo "[smoke] PASS: compositor + wlr-layer-shell + ipc round trip + clean shutdown"

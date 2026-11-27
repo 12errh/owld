@@ -18,7 +18,7 @@
 set -uo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-out="$root/crates/owe-shell-caelestia/tests/fixtures/cli"
+out="$root/crates/owld-shell-caelestia/tests/fixtures/cli"
 mode="${1:-record}"
 
 bin="$(command -v caelestia || true)"
@@ -64,7 +64,7 @@ fi
   echo "# Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "#"
   echo "# These files are verbatim output. They are the source of truth for the"
-  echo "# command shapes in owe-shell-caelestia: if the tool changes, re-record and"
+  echo "# command shapes in owld-shell-caelestia: if the tool changes, re-record and"
   echo "# the diff shows exactly what moved."
 } >"$work/PROVENANCE.txt"
 

@@ -1,4 +1,4 @@
-# OWE CI — the enforcement point for the phase gates (docs/IMPLEMENTATION-PLAN.md §0).
+# OWLD CI — the enforcement point for the phase gates.
 #
 # Runners are ubuntu-24.04, matching the Reference Profile's base (Zorin OS 18 =
 # Ubuntu 24.04; ADR-014/ADR-015/ADR-016).
@@ -53,9 +53,30 @@ jobs:
       # the CI log instead of only inside a test result: a 500-file library must
       # scan inside the 2 s budget, warm (IMPLEMENTATION-PLAN Phase 2 exit gate).
       - name: library scale gate (500 files, warm scan < 2 s)
-        run: cargo test -p owe-core --test library_scale -- --nocapture
+        run: cargo test -p owld-core --test library_scale -- --nocapture
       - name: doctests
         run: cargo test --workspace --doc
+
+  media:
+    name: media decode (GStreamer + FFmpeg, no VA-API element)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Install both runtimes so the decode fixtures execute instead of skipping,
+      # but deliberately NOT gstreamer1.0-vaapi: the fallback from a VA-API device
+      # to `decodebin` is the behaviour these tests must exercise (P4 gate).
+      - name: install media runtimes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav \
+            ffmpeg libva2 libva-drm2
+      - name: media tests (unit + decode paths)
+        run: cargo test -p owld-media --all-targets
+
 
   coverage:
     name: coverage gate (logic crates)
@@ -73,7 +94,7 @@ jobs:
       - name: coverage
         run: >
           cargo llvm-cov
-          --package owe-core --package owe-ipc
+          --package owld-core --package owld-ipc
           --fail-under-lines 70
           --lcov --output-path lcov.info
       - name: upload report
@@ -150,10 +171,21 @@ jobs:
       - name: build
         run: cargo build --workspace
       # Scope today: proves the harness (headless compositor comes up, protocol
-      # probe works, owed serves IPC, clean shutdown). Pixel assertions arrived
+      # probe works, owld serves IPC, clean shutdown). Pixel assertions arrived
       # with the P1 E2E work and run in `scripts/e2e-hyprland.sh` on a real
       # session; what this job still cannot do is drive a drivable output, which is
       # why the two-output rendering half of the P2 gate is a hardware-checklist
       # item rather than a CI assertion (see IMPLEMENTATION-PLAN §2.2).
       - name: smoke
         run: ./scripts/headless-smoke.sh
+
+  systemd:
+    name: systemd unit + socket
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Unit, socket mode, restart-on-failure
+        run: sudo env PATH="$PATH" bash scripts/systemd-smoke.sh

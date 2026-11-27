@@ -8,10 +8,19 @@ import {
   getStats,
   libraryIndex,
   libraryScan,
+  governorEco,
+  governorOverride,
+  governorPolicy,
   libraryThumbnail,
+  playlistNext,
+  playlistStatus,
   listOutputs,
   patchShell,
   playbackCommand,
+  shaderList,
+  shaderParamsGet,
+  shaderParamsSet,
+  shaderPreview,
   shellStatus,
   type ApplyOutcome,
   type DaemonStatus,
@@ -21,6 +30,11 @@ import {
   type OutputsView,
   type PlaybackCommand,
   type PlaybackResult,
+  type GovernorView,
+  type PlaylistStatus,
+  type ShaderPack,
+  type ShaderParamDescriptor,
+  type ShaderParamValue,
   type ShellStatus,
   type ShellPatch,
   type StatsRow,
@@ -210,6 +224,19 @@ export default function App() {
         return `${t("appliedLabel")}: ${selected.name} → ${where}${notes}`;
       }),
     [run, selected, transition],
+  );
+
+  const applyShader = useCallback(
+    (id: string) =>
+      run(async () => {
+        const applied: ApplyOutcome = await assignWallpaper(`shader:${id}`, [], null);
+        const where =
+          applied.outputs.length > 0
+            ? applied.outputs.join(", ")
+            : t("noOutputsMatched");
+        return `${t("shaderApplied")} ${id} → ${where}`;
+      }),
+    [run],
   );
 
   const rescan = useCallback(
@@ -566,6 +593,12 @@ export default function App() {
             )}
           </section>
 
+          <GovernorCard />
+
+          <PlaylistCard />
+
+          <ShaderGallery busy={busy} onApply={(id) => void applyShader(id)} />
+
           <section className="details">
             <Detail label={t("versionLabel")} value={status.server_version ?? "—"} />
             <Detail label={t("schemaLabel")} value={status.schema ?? "—"} />
@@ -605,6 +638,289 @@ export default function App() {
 
       <p className="placeholder__note">{t("disposableNote")}</p>
     </main>
+  );
+}
+
+function ShaderGallery({
+  busy,
+  onApply,
+}: {
+  busy: boolean;
+  onApply: (id: string) => void;
+}) {
+  const [packs, setPacks] = useState<ShaderPack[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [active, setActive] = useState<string | null>(null);
+  const [values, setValues] = useState<Record<string, ShaderParamValue> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await shaderList();
+        if (cancelled) return;
+        setPacks(list.shaders);
+        setActive((current) => current ?? list.shaders[0]?.id ?? null);
+        for (const pack of list.shaders) {
+          try {
+            const preview = await shaderPreview(pack.id);
+            if (cancelled) return;
+            setPreviews((current) => ({ ...current, [pack.id]: preview.data_url }));
+          } catch {
+            if (cancelled) return;
+            setPreviews((current) => ({ ...current, [pack.id]: NO_THUMBNAIL }));
+          }
+        }
+      } catch (failure) {
+        if (!cancelled) setError(asFailure(failure).message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    setValues(null);
+    setSaved(false);
+    void (async () => {
+      try {
+        const params = await shaderParamsGet(active);
+        if (!cancelled) setValues(params.values);
+      } catch (failure) {
+        if (!cancelled) setError(asFailure(failure).message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
+
+  const pack = packs?.find((entry) => entry.id === active) ?? null;
+
+  const persist = async (next: Record<string, ShaderParamValue>) => {
+    if (!active) return;
+    setValues(next);
+    setSaving(true);
+    setSaved(false);
+    try {
+      const result = await shaderParamsSet(active, next);
+      setValues(result.values);
+      setSaved(true);
+    } catch (failure) {
+      setError(asFailure(failure).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const edit = (name: string, value: ShaderParamValue, commit: boolean) => {
+    if (!values) return;
+    const next = { ...values, [name]: value };
+    if (commit) {
+      void persist(next);
+    } else {
+      setValues(next);
+      setSaved(false);
+    }
+  };
+
+  return (
+    <section className="panel">
+      <h2 className="panel__title">{t("shadersTitle")}</h2>
+      {error && <p className="panel__note list__sub--error">{error}</p>}
+      {packs === null ? (
+        <p className="panel__empty">{t("shadersLoading")}</p>
+      ) : packs.length === 0 ? (
+        <p className="panel__empty">{t("shadersNone")}</p>
+      ) : (
+        <>
+          <ul className="grid">
+            {packs.map((entry) => {
+              const preview = previews[entry.id];
+              return (
+                <li key={entry.id}>
+                  <button
+                    type="button"
+                    className={active === entry.id ? "card card--selected" : "card"}
+                    aria-pressed={active === entry.id}
+                    onClick={() => setActive(entry.id)}
+                  >
+                    <span className="card__thumb">
+                      {preview === undefined ? (
+                        <span className="card__placeholder">{t("thumbnailsPending")}</span>
+                      ) : preview === NO_THUMBNAIL ? (
+                        <span className="card__placeholder">
+                          {t("shaderPreviewUnavailable")}
+                        </span>
+                      ) : (
+                        <img className="card__image" src={preview} alt="" />
+                      )}
+                    </span>
+                    <span className="card__name">{entry.name}</span>
+                    <span className="card__meta">
+                      {entry.author} · {entry.license}
+                      {entry.fps_hint ? ` · ${t("shaderFpsHint")} ${entry.fps_hint}` : ""}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          {pack && (
+            <div className="selection">
+              <span className="selection__text">
+                {pack.name} · v{pack.version}
+              </span>
+              <button
+                type="button"
+                className="button button--primary"
+                disabled={busy}
+                onClick={() => onApply(pack.id)}
+              >
+                {t("shaderApply")}
+              </button>
+            </div>
+          )}
+
+          {pack && (
+            <div className="panel__actions">
+              <span className="field__label">{t("shaderParamsTitle")}</span>
+              {values === null ? (
+                <span className="list__sub">{t("thumbnailsPending")}</span>
+              ) : (
+                pack.params.map((param) => (
+                  <ShaderParamControl
+                    key={param.name}
+                    param={param}
+                    value={values[param.name] ?? param.default}
+                    onChange={(value, commit) => edit(param.name, value, commit)}
+                  />
+                ))
+              )}
+              <span className="list__sub">
+                {saving ? t("loadingMore") : saved ? t("shaderSaved") : t("shaderParamsHint")}
+              </span>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ShaderParamControl({
+  param,
+  value,
+  onChange,
+}: {
+  param: ShaderParamDescriptor;
+  value: ShaderParamValue;
+  onChange: (value: ShaderParamValue, commit: boolean) => void;
+}) {
+  const label = param.name.replace(/_/g, " ");
+  if (param.type.type === "bool") {
+    return (
+      <label className="field">
+        <span className="field__label">{label}</span>
+        <input
+          type="checkbox"
+          checked={Boolean(value.value)}
+          onChange={(event) =>
+            onChange({ type: "bool", value: event.target.checked }, true)
+          }
+        />
+      </label>
+    );
+  }
+  if (param.type.type === "color") {
+    const channels = Array.isArray(value.value) ? value.value : [0, 0, 0, 1];
+    return (
+      <label className="field">
+        <span className="field__label">{label}</span>
+        <span className="field__control">
+          {channels.map((channel, index) => (
+            <input
+              key={index}
+              type="number"
+              min={0}
+              max={1}
+              step={0.05}
+              value={channel}
+              aria-label={`${label} ${index}`}
+              onChange={(event) => {
+                const next = [...channels];
+                next[index] = Number(event.target.value);
+                onChange({ type: "color", value: next }, false);
+              }}
+              onBlur={() => onChange(value, true)}
+            />
+          ))}
+        </span>
+      </label>
+    );
+  }
+  if (param.type.type === "vec2") {
+    const parts = Array.isArray(value.value) ? value.value : [0, 0];
+    return (
+      <label className="field">
+        <span className="field__label">{label}</span>
+        <span className="field__control">
+          {[0, 1].map((index) => (
+            <input
+              key={index}
+              type="number"
+              step={0.1}
+              value={parts[index]}
+              aria-label={`${label} ${index}`}
+              onChange={(event) => {
+                const next = [...parts];
+                next[index] = Number(event.target.value);
+                onChange({ type: "vec2", value: next }, false);
+              }}
+              onBlur={() => onChange(value, true)}
+            />
+          ))}
+        </span>
+      </label>
+    );
+  }
+  const min = param.type.min ?? 0;
+  const max = param.type.max ?? 1;
+  const step = param.type.type === "int" ? 1 : (max - min) / 100;
+  const numeric = typeof value.value === "number" ? value.value : min;
+  const isInt = param.type.type === "int";
+  return (
+    <label className="field">
+      <span className="field__label">
+        {label} · {numeric.toFixed(isInt ? 0 : 2)}
+      </span>
+      <input
+        className="field__control"
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={numeric}
+        onChange={(event) =>
+          onChange(
+            isInt
+              ? { type: "int", value: Number(event.target.value) }
+              : { type: "float", value: Number(event.target.value) },
+            false,
+          )
+        }
+        onPointerUp={() => onChange(value, true)}
+        onKeyUp={() => onChange(value, true)}
+        onBlur={() => onChange(value, true)}
+      />
+    </label>
   );
 }
 
@@ -1002,5 +1318,206 @@ function Detail({
         {value}
       </span>
     </div>
+  );
+}
+function GovernorCard() {
+  const [view, setView] = useState<GovernorView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setView(await governorPolicy());
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const act = useCallback(
+    async (policy: "pause" | "auto") => {
+      setBusy(true);
+      try {
+        setView(await governorOverride(policy));
+        setError(null);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const actEco = useCallback(async (enabled: boolean) => {
+    setBusy(true);
+    try {
+      setView(await governorEco(enabled));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const policies = view ? Object.entries(view.policies) : [];
+
+  return (
+    <section className="panel">
+      <div className="panel__head">
+        <h2 className="panel__title">{t("governorTitle")}</h2>
+        <div className="row">
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => void act("pause")}
+          >
+            {t("governorPause")}
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => void act("auto")}
+          >
+            {t("governorAuto")}
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || view === null}
+            onClick={() => void actEco(!(view?.eco_mode ?? false))}
+          >
+            {view?.eco_mode ? t("governorEcoDisable") : t("governorEcoEnable")}
+          </button>
+        </div>
+      </div>
+      <p className="panel__note">{t("governorHint")}</p>
+      {error !== null && <p className="panel__error">{error}</p>}
+      {view !== null && (
+        <>
+          <div className="stats__summary">
+            <Detail
+              label={t("governorEco")}
+              value={view.eco_mode ? t("statsGovernorRunning") : t("none")}
+            />
+            <Detail
+              label={t("governorFocused")}
+              value={view.focused ?? "—"}
+              mono
+            />
+            <Detail
+              label={t("governorBattery")}
+              value={
+                view.on_battery === null
+                  ? "—"
+                  : `${view.on_battery ? "battery" : "AC"}${
+                      view.battery_pct === null ? "" : ` · ${view.battery_pct}%`
+                    }`
+              }
+            />
+          </div>
+          <h3 className="panel__subtitle">{t("governorPolicies")}</h3>
+          {policies.length === 0 ? (
+            <p className="panel__empty">{t("governorNoPolicies")}</p>
+          ) : (
+            <ul className="list list--plain">
+              {policies.map(([output, policy]) => (
+                <li key={output} className="list__sub">
+                  <span className="mono">{output}</span>:{" "}
+                  {typeof policy === "string" ? policy : `fps ${policy.fps}`}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+function PlaylistCard() {
+  const [view, setView] = useState<PlaylistStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const unwrap = (raw: unknown): PlaylistStatus => {
+    const value = raw as { playlist?: PlaylistStatus };
+    return value.playlist ?? (raw as PlaylistStatus);
+  };
+
+  const load = useCallback(async () => {
+    try {
+      setView(unwrap(await playlistStatus()));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const advance = useCallback(async (random: boolean) => {
+    setBusy(true);
+    try {
+      setView(unwrap(await playlistNext(random)));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return (
+    <section className="panel">
+      <div className="panel__head">
+        <h2 className="panel__title">{t("playlistTitle")}</h2>
+        <div className="row">
+          <button
+            type="button"
+            className="button"
+            disabled={busy || view?.entries === 0}
+            onClick={() => void advance(false)}
+          >
+            {t("playlistNext")}
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || view?.entries === 0}
+            onClick={() => void advance(true)}
+          >
+            {t("playlistRandom")}
+          </button>
+        </div>
+      </div>
+      <p className="panel__note">{t("playlistHint")}</p>
+      {error !== null && <p className="panel__error">{error}</p>}
+      {view !== null && (
+        <div className="stats__summary">
+          <Detail
+            label={t("playlistState")}
+            value={
+              view.enabled
+                ? `${view.entries} · ${view.interval_secs}s`
+                : t("playlistDisabled")
+            }
+          />
+          <Detail label={t("playlistCurrent")} value={view.current ?? "—"} mono />
+          <Detail
+            label={t("playlistCursor")}
+            value={`${view.index + 1}/${Math.max(view.entries, 1)} · ${view.sort}`}
+          />
+        </div>
+      )}
+    </section>
   );
 }

@@ -1,0 +1,21 @@
+schema = 1
+id = "fixture-pack"
+name = "Fixture Pack"
+version = "0.1.0"
+author = "OWLD contributors"
+license = "MIT"
+entrypoint = "fs_main"
+fps_hint = 30
+preview = "preview.png"
+
+[[params]]
+name = "speed"
+type = "float"
+min = 0.0
+max = 4.0
+default = 1.0
+
+[[params]]
+name = "tint"
+type = "color"
+default = [1.0, 0.5, 0.25, 1.0]

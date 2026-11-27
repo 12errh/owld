@@ -7,7 +7,7 @@
 // rather than a blank label.
 
 export const strings = {
-  appTitle: "OWE",
+  appTitle: "OWLD",
   appTagline: "Low-resource live wallpaper engine for Wayland",
 
   refresh: "Refresh",
@@ -32,7 +32,7 @@ export const strings = {
   outputsUnavailable: "Could not read the outputs from the daemon.",
   focusedBadge: "focused",
   wallpaperLabel: "Wallpaper",
-  wallpaperNone: "no wallpaper applied by OWE",
+  wallpaperNone: "no wallpaper applied by OWLD",
   recordedLabel: "Recorded",
   recordedHint: "not applied this run",
   stateLabel: "State",
@@ -108,17 +108,50 @@ export const strings = {
   transitionDuration: "Duration (ms)",
   transitionUnavailable: "This daemon's config allows no transitions.",
 
+  shadersTitle: "Shaders",
+  shadersNone: "No shader packs installed. Add one under `shaders.paths`.",
+  shadersUnavailable: "Could not read shader packs from the daemon.",
+  shadersLoading: "Loading shader packs…",
+  shaderApply: "Apply shader to all outputs",
+  shaderApplied: "Shader applied.",
+  shaderParamsTitle: "Parameters",
+  shaderParamsHint: "Changes persist across daemon restarts.",
+  shaderSaved: "Shader parameters saved.",
+  shaderPreviewUnavailable: "No preview",
+  shaderFpsHint: "Target FPS",
+
+  governorTitle: "Resource governor",
+  governorHint: "Rules: fullscreen pauses the focused output; battery and idle rules follow the config.",
+  governorEco: "Eco mode",
+  governorEcoEnable: "Enable eco",
+  governorEcoDisable: "Disable eco",
+  governorFocused: "Focused",
+  governorBattery: "Battery",
+  governorPolicies: "Per-output policy",
+  governorNoPolicies: "No policy has fired yet.",
+  governorPause: "Pause everything",
+  governorAuto: "Back to rules",
+  playlistTitle: "Playlist",
+  playlistHint: "Timed rotation follows [playlist] in the config; a manual apply holds it unless override_manual is set.",
+  playlistNext: "Next",
+  playlistRandom: "Random",
+  playlistState: "Rotation",
+  playlistCurrent: "Current",
+  playlistCursor: "Cursor",
+  playlistDisabled: "disabled",
+  governorUnavailable: "Could not read governor state.",
+
   unavailableTitle: "Not in this build",
   failureLabel: "The daemon refused",
 
   shellTitle: "Shell",
   shellBackendLabel: "Backend",
   shellModeLabel: "Drawing",
-  shellModeDaemonDrawn: "OWE draws the wallpaper",
-  shellModeShellRouted: "the shell applies it (OWE stays out)",
+  shellModeDaemonDrawn: "OWLD draws the wallpaper",
+  shellModeShellRouted: "the shell applies it (OWLD stays out)",
   shellPatched: "runtime override — the config file still wins on restart",
   shellDetectOrder: "Detection order",
-  shellNoneSelected: "no shell backend selected — OWE draws every wallpaper itself",
+  shellNoneSelected: "no shell backend selected — OWLD draws every wallpaper itself",
   shellRowHint: "Why each backend says what it says, straight from the backend",
   shellEventsLabel: "Shell events",
   shellEventsListening: "listening",
@@ -131,7 +164,7 @@ export const strings = {
   shellModeLabel2: "Draw mode",
   shellModeDaemonDrawnChoice: "daemon-drawn",
   shellModeShellRoutedChoice: "shell-routed",
-  shellThemeHookLabel: "Let the shell theme-switch OWE wallpapers",
+  shellThemeHookLabel: "Let the shell theme-switch OWLD wallpapers",
   shellThemeHookOn: "on",
   shellThemeHookOff: "off",
   shellDetectOrderHint: "comma-separated backend ids, most preferred first",
@@ -141,13 +174,13 @@ export const strings = {
   shellPatchNone: "Nothing to change — pick a different value first.",
   shellCardUnreachable: "The daemon cannot be reached, so there is nothing to show about the shell.",
   shellCompetingTitle: "Competing wallpaper tools",
-  shellCompetingHint: "Found running; may fight OWE for the same screens.",
+  shellCompetingHint: "Found running; may fight OWLD for the same screens.",
 
   disposableNote:
     "This window is disposable — closing it leaves no background work and frees its memory. The daemon keeps rendering.",
 
   statusHintDisconnected:
-    "Start it with `owed` (or `systemctl --user start owed`) and press Refresh.",
+    "Start it with `owld` (or `systemctl --user start owld`) and press Refresh.",
 } as const;
 
 export type StringKey = keyof typeof strings;

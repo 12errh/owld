@@ -24,9 +24,9 @@
 set -uo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# The parser lives in owe-shell-hyprland (socket2 is Hyprland's protocol), so its
+# The parser lives in owld-shell-hyprland (socket2 is Hyprland's protocol), so its
 # fixtures live beside it, the way the monitor JSON already does.
-fixtures="$root/crates/owe-shell-hyprland/tests/fixtures/events"
+fixtures="$root/crates/owld-shell-hyprland/tests/fixtures/events"
 mode="record"
 seconds=20
 
@@ -124,7 +124,7 @@ with open(session, encoding="utf-8") as handle:
 # one table so the fixture reads as a catalogue rather than as noise, and so a
 # reader can check a line against Hyprland's own docs.
 CYCLE = [
-    "activewindow>>kitty,~/Projects/owe — nvim",
+    "activewindow>>kitty,~/Projects/owld — nvim",
     "activewindow>>firefox,Wikipedia, the free encyclopedia",
     "activewindow>>,",                       # no window focused
     "activewindowv2>>55b1c0e0e2a0",
@@ -138,9 +138,9 @@ CYCLE = [
     "monitoradded>>HDMI-A-1",
     "monitoraddedv2>>1,HDMI-A-1,Dell Inc. DELL U2720Q",
     "monitorremoved>>HDMI-A-1",
-    "openwindow>>55b1c0e0e2a0,2,kitty,~/Projects/owe — nvim",
+    "openwindow>>55b1c0e0e2a0,2,kitty,~/Projects/owld — nvim",
     "closewindow>>55b1c0e0e2a0",
-    "windowtitle>>55b1c0e0e2a0,~/Projects/owe — nvim",
+    "windowtitle>>55b1c0e0e2a0,~/Projects/owld — nvim",
     "submap>>resize",
     "submap>>",
     "openlayer>>notifications",

@@ -1,9 +1,9 @@
 {
-  "name": "owe-app",
+  "name": "owld-app",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "OWE desktop app — the GUI client for the owed daemon (disposable: closing it frees all of its memory).",
+  "description": "OWLD desktop app — the GUI client for the owld daemon (disposable: closing it frees all of its memory).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

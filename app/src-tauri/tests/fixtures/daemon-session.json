@@ -1,6 +1,6 @@
 {
-  "recorded_with": "owed 0.1.0",
-  "note": "Recorded by scripts/record-gui-fixtures.sh against the real owed binary running headless (no compositor). Replies are verbatim daemon output; $FIXTURE_DIR is substituted by the replay daemon at serve time. Re-run the script and commit the diff when the wire shape changes.",
+  "recorded_with": "owld 0.1.0",
+  "note": "Recorded by scripts/record-gui-fixtures.sh against the real owld binary running headless (no compositor). Replies are verbatim daemon output; $FIXTURE_DIR is substituted by the replay daemon at serve time. Re-run the script and commit the diff when the wire shape changes.",
   "replies": {
     "hello": {
       "capabilities": {

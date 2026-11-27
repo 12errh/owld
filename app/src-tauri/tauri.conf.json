@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OWE",
+  "productName": "OWLD",
   "version": "0.1.0",
-  "identifier": "dev.owe.app",
+  "identifier": "dev.owld.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "OWE",
+        "title": "OWLD",
         "width": 1000,
         "height": 700,
         "minWidth": 720,
@@ -31,7 +31,7 @@
     "targets": ["deb", "appimage"],
     "category": "Utility",
     "shortDescription": "Low-resource live wallpaper engine for Wayland",
-    "longDescription": "OWE renders static, animated, and video wallpapers on Wayland layer-shell surfaces with a resource governor, and integrates natively with Hyprland and Caelestia Shell. The window is a disposable control panel for the owed daemon.",
+    "longDescription": "OWLD renders static, animated, and video wallpapers on Wayland layer-shell surfaces with a resource governor, and integrates natively with Hyprland and Caelestia Shell. The window is a disposable control panel for the owld daemon.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

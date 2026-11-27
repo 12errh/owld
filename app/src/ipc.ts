@@ -4,7 +4,7 @@
 // only asks the daemon).
 //
 // Field names are snake_case throughout because they mirror the Rust structs and,
-// below them, the daemon's JSON — the same names `owectl --json` prints. Renaming
+// below them, the daemon's JSON — the same names `owlctl --json` prints. Renaming
 // them for JavaScript's sake would put a translation layer between the UI and the
 // protocol, which is exactly where a "the GUI shows the wrong thing" bug lives.
 //
@@ -278,6 +278,65 @@ export function patchShell(patch: ShellPatch): Promise<ShellStatus> {
   return invoke<ShellStatus>("patch_shell", { patch });
 }
 
+/** A shader parameter's declared type. Bounds are present for numeric types. */
+export interface ShaderParamType {
+  type: "float" | "int" | "bool" | "color" | "vec2";
+  min?: number;
+  max?: number;
+}
+
+/** One wire-encoded parameter value (`{type, value}`). */
+export interface ShaderParamValue {
+  type: "float" | "int" | "bool" | "color" | "vec2";
+  value: number | boolean | number[];
+}
+
+export interface ShaderParamDescriptor {
+  name: string;
+  type: ShaderParamType;
+  default: ShaderParamValue;
+}
+
+export interface ShaderPack {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  license: string;
+  fps_hint: number | null;
+  params: ShaderParamDescriptor[];
+}
+
+export interface ShaderList {
+  shaders: ShaderPack[];
+}
+
+export interface ShaderPreview {
+  id: string;
+  path: string;
+  size: [number, number];
+  format: string;
+  bytes: number;
+  data_url: string;
+}
+
+export interface ShaderParams {
+  id: string;
+  values: Record<string, ShaderParamValue>;
+}
+
+/** Per-output governor policy (`"pause"`, `"ignore"`, `"dim"`, `{"fps": n}`). */
+export type GovernorPolicy = string | { fps: number };
+
+export interface GovernorView {
+  policies: Record<string, GovernorPolicy>;
+  eco_mode: boolean;
+  focused: string | null;
+  on_battery: boolean | null;
+  battery_pct: number | null;
+  paused: boolean;
+}
+
 /** Normalise anything thrown by `invoke` into an `IpcFailure`. */
 export function asFailure(error: unknown): IpcFailure {
   if (
@@ -290,6 +349,47 @@ export function asFailure(error: unknown): IpcFailure {
     return { code: String(failure.code), message: String(failure.message) };
   }
   return { code: "unknown", message: String(error) };
+}
+
+/** List installed shader packs. */
+export function shaderList(): Promise<ShaderList> {
+  return invoke<ShaderList>("shader_list");
+}
+
+/** Fetch a pack's cached preview as a data URL. */
+export function shaderPreview(id: string): Promise<ShaderPreview> {
+  return invoke<ShaderPreview>("shader_preview", { id });
+}
+
+/** Read a pack's effective parameter values. */
+export function shaderParamsGet(id: string): Promise<ShaderParams> {
+  return invoke<ShaderParams>("shader_params_get", { id });
+}
+
+/** Merge and persist changed parameter values for a pack. */
+export function shaderParamsSet(
+  id: string,
+  values: Record<string, ShaderParamValue>,
+): Promise<ShaderParams> {
+  return invoke<ShaderParams>("shader_params_set", { id, values });
+}
+
+/** Read the governor's per-output policies. */
+export function governorPolicy(): Promise<GovernorView> {
+  return invoke<GovernorView>("governor_policy");
+}
+
+/** Pause every clock (`pause`) or return to the rule table (`auto`). */
+export function governorOverride(
+  policy: "pause" | "auto",
+  output?: string,
+): Promise<GovernorView> {
+  return invoke<GovernorView>("governor_override", { policy, output: output ?? null });
+}
+
+/** Turn the eco preset on/off in the running daemon. */
+export function governorEco(enabled: boolean): Promise<GovernorView> {
+  return invoke<GovernorView>("governor_eco", { enabled });
 }
 
 /** Ask the daemon for a page of its wallpaper index. */
@@ -305,6 +405,26 @@ export function libraryScan(paths: string[] | null = null): Promise<ScanSummary>
 /** Fetch one thumbnail as a data URL (the daemon generates it on first ask). */
 export function libraryThumbnail(id: number): Promise<Thumbnail> {
   return invoke<Thumbnail>("library_thumbnail", { id });
+}
+
+export type PlaylistStatus = {
+  enabled: boolean;
+  interval_secs: number;
+  sort: string;
+  entries: number;
+  index: number;
+  current: string | null;
+  manual: boolean;
+};
+
+/** Timed-rotation state (PRD-F-35). */
+export function playlistStatus(): Promise<PlaylistStatus> {
+  return invoke<PlaylistStatus>("playlist_status");
+}
+
+/** Advance the rotation; `random` picks a different entry. */
+export function playlistNext(random: boolean): Promise<PlaylistStatus> {
+  return invoke<PlaylistStatus>("playlist_next", { random });
 }
 
 /** Ask the daemon about its outputs. */

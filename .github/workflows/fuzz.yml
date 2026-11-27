@@ -1,0 +1,58 @@
+name: fuzz
+
+# Byte-facing surfaces only (IPC framing, config TOML, image probe). This
+# workflow is deliberately separate from ci.yml so a short fuzz pass can run
+# on every PR without lengthening the main gate, and so the nightly toolchain
+# requirement never leaks into the stable build jobs.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, Monday 04:17 UTC: catches bit-rot in seeds/targets even when no
+    # code changed.
+    - cron: "17 4 * * 1"
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ipc_frame, config_toml, media_probe, shader_toml]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz -> target
+
+      # Stable check first: it proves the targets still compile against the
+      # public crate APIs before spending time on an instrumented nightly build.
+      - name: Type-check targets on stable
+        working-directory: fuzz
+        run: cargo +stable check
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Run ${{ matrix.target }} for 60 s
+        working-directory: fuzz
+        # cargo fuzz exits non-zero on a crash, OOM, or timeout, which fails the
+        # job; -timeout=25 keeps a single hung input from eating the budget.
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=60 -timeout=25
+
+      - name: Upload reproducer
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

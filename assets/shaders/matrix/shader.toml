@@ -1,0 +1,34 @@
+schema = 1
+id = "matrix"
+name = "Matrix"
+version = "1.0.0"
+author = "OWLD contributors"
+license = "MIT"
+entrypoint = "fs_main"
+fps_hint = 30
+
+[[params]]
+name = "speed"
+type = "float"
+min = 0.0
+max = 4.0
+default = 1.0
+
+[[params]]
+name = "cell"
+type = "int"
+min = 8
+max = 28
+default = 16
+
+[[params]]
+name = "trail"
+type = "float"
+min = 1.0
+max = 12.0
+default = 4.0
+
+[[params]]
+name = "color"
+type = "color"
+default = [0.20, 1.00, 0.35, 1.0]

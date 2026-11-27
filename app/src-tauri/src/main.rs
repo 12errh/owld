@@ -1,4 +1,4 @@
-//! OWE desktop app — the GUI client for the `owed` daemon (ARCHITECTURE §1).
+//! OWLD desktop app — the GUI client for the `owld` daemon (ARCHITECTURE §1).
 //!
 //! P1 scope: daemon status, folder picker → wallpaper list → apply, and an
 //! outputs view. Still the "simple UI" contract of UI-DESIGN §3: no styling
@@ -10,12 +10,12 @@
 //!
 //! Doing the work in Rust rather than from JavaScript is deliberate: the webview
 //! must not be able to reach the socket, and every request goes through the same
-//! typed path as `owectl`.
+//! typed path as `owlctl`.
 //!
 //! The GUI owns no state: everything it shows is answered by the daemon, so
 //! closing this window can never lose information (ARCHITECTURE §1.1).
 //!
-//! It talks to the daemon through `owe-ipc` and nothing else — no daemon
+//! It talks to the daemon through `owld-ipc` and nothing else — no daemon
 //! internals, no rendering crate (ARCHITECTURE §2).
 
 // Keeps a console window from appearing next to the GUI on Windows.
@@ -26,6 +26,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
 
 /// How long the status probe waits before calling the daemon unreachable.
 /// Short on purpose: a status bar must never make the window feel hung.
@@ -55,19 +57,19 @@ impl IpcError {
         }
     }
 
-    fn from_client(error: owe_ipc::ClientError) -> Self {
+    fn from_client(error: owld_ipc::ClientError) -> Self {
         match error {
-            owe_ipc::ClientError::Server(body) => Self {
+            owld_ipc::ClientError::Server(body) => Self {
                 // `Display` on ErrorCode is the wire name (`CONFIG_INVALID`, …),
                 // which is exactly what the UI shows and what a bug report needs.
                 code: body.code.to_string(),
                 message: body.msg,
             },
-            owe_ipc::ClientError::Io(error) => Self {
+            owld_ipc::ClientError::Io(error) => Self {
                 code: "unreachable".to_string(),
                 message: error.to_string(),
             },
-            owe_ipc::ClientError::Protocol(detail) => Self {
+            owld_ipc::ClientError::Protocol(detail) => Self {
                 code: "protocol".to_string(),
                 message: detail,
             },
@@ -77,7 +79,7 @@ impl IpcError {
 
 /// Where the daemon's socket is.
 ///
-/// `OWE_SOCKET` is a **client-side** override (absolute path). The daemon derives
+/// `OWLD_SOCKET` is a **client-side** override (absolute path). The daemon derives
 /// its own socket from `XDG_RUNTIME_DIR` and never reads this variable; it exists
 /// so the GUI can be pointed at a second daemon, and so the command layer below
 /// can be integration-tested against a stub server on a temporary socket — which
@@ -89,14 +91,14 @@ fn socket_from_values(
     if let Some(path) = override_socket.filter(|value| !value.is_empty()) {
         return Ok(PathBuf::from(path));
     }
-    owe_ipc::socket_path_in(runtime_dir).ok_or_else(|| {
+    owld_ipc::socket_path_in(runtime_dir).ok_or_else(|| {
         IpcError::unreachable("XDG_RUNTIME_DIR is not set, so the daemon socket cannot be located")
     })
 }
 
 fn daemon_socket() -> Result<PathBuf, IpcError> {
     socket_from_values(
-        std::env::var_os("OWE_SOCKET").as_deref(),
+        std::env::var_os("OWLD_SOCKET").as_deref(),
         std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
     )
 }
@@ -113,12 +115,12 @@ fn daemon_socket() -> Result<PathBuf, IpcError> {
 /// compositor or a running daemon.
 fn with_daemon<T>(
     socket: &Path,
-    request: impl FnOnce(&mut owe_ipc::Client) -> Result<T, owe_ipc::ClientError>,
+    request: impl FnOnce(&mut owld_ipc::Client) -> Result<T, owld_ipc::ClientError>,
 ) -> Result<T, IpcError> {
-    let mut client = owe_ipc::Client::connect_with_timeout(socket, COMMAND_TIMEOUT)
+    let mut client = owld_ipc::Client::connect_with_timeout(socket, COMMAND_TIMEOUT)
         .map_err(IpcError::from_client)?;
     client
-        .hello("owe", env!("CARGO_PKG_VERSION"))
+        .hello("owld", env!("CARGO_PKG_VERSION"))
         .map_err(IpcError::from_client)?;
     request(&mut client).map_err(IpcError::from_client)
 }
@@ -177,7 +179,7 @@ impl LibraryQuery {
 /// `library.list` → a page of the index the grid renders.
 fn library_index_from(socket: &Path, query: &LibraryQuery) -> Result<LibraryPage, IpcError> {
     let reply = with_daemon(socket, |client| {
-        client.call(owe_ipc::protocol::method::LIBRARY_LIST, query.to_params())
+        client.call(owld_ipc::protocol::method::LIBRARY_LIST, query.to_params())
     })?;
 
     Ok(LibraryPage {
@@ -219,7 +221,7 @@ fn library_scan_from(socket: &Path, paths: Option<Vec<String>>) -> Result<ScanSu
             Some(paths) if !paths.is_empty() => serde_json::json!({ "paths": paths }),
             _ => serde_json::json!({}),
         };
-        client.call(owe_ipc::protocol::method::LIBRARY_SCAN, params)
+        client.call(owld_ipc::protocol::method::LIBRARY_SCAN, params)
     })?;
 
     Ok(ScanSummary {
@@ -247,7 +249,7 @@ fn library_scan_from(socket: &Path, paths: Option<Vec<String>>) -> Result<ScanSu
 fn library_thumb_from(socket: &Path, id: i64) -> Result<Thumbnail, IpcError> {
     let reply = with_daemon(socket, |client| {
         client.call(
-            owe_ipc::protocol::method::LIBRARY_THUMB,
+            owld_ipc::protocol::method::LIBRARY_THUMB,
             serde_json::json!({ "id": id }),
         )
     })?;
@@ -267,6 +269,143 @@ fn library_thumb_from(socket: &Path, id: i64) -> Result<Thumbnail, IpcError> {
         cached: reply["cached"].as_bool().unwrap_or(false),
         source: field_str(&reply, "source"),
         data_url: format!("data:image/png;base64,{}", base64(&bytes)),
+    })
+}
+
+// --- shader gallery ---------------------------------------------------------
+//
+// `shader.list`'s param descriptors and `shader.params.*`'s values are already
+// the exact wire shapes the editor renders and sends back (`{name,type,default}`
+// and `{type,value}`). They are passed through as JSON on purpose: the daemon
+// owns validation, bounds, and defaults, and re-modelling them here would create
+// a second definition that can drift.
+
+/// One installed pack, shaped for the gallery.
+#[derive(Debug, Serialize)]
+struct ShaderPack {
+    id: String,
+    name: String,
+    version: String,
+    author: String,
+    license: String,
+    fps_hint: Option<u32>,
+    /// `{name, type: {type, min?, max?}, default: {type, value}}` entries.
+    params: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Serialize)]
+struct ShaderList {
+    shaders: Vec<ShaderPack>,
+}
+
+/// A rendered preview, inlined as a data URL like library thumbnails.
+#[derive(Debug, Serialize)]
+struct ShaderPreview {
+    id: String,
+    /// Where the daemon cached it (shown as a tooltip; the webview never opens it).
+    path: String,
+    size: [u32; 2],
+    format: String,
+    bytes: u64,
+    data_url: String,
+}
+
+/// The effective values for one pack, keyed by param name.
+#[derive(Debug, Serialize)]
+struct ShaderParams {
+    id: String,
+    values: serde_json::Value,
+}
+
+fn shader_pack_from(pack: &serde_json::Value) -> ShaderPack {
+    ShaderPack {
+        id: field_str(pack, "id"),
+        name: field_str(pack, "name"),
+        version: field_str(pack, "version"),
+        author: field_str(pack, "author"),
+        license: field_str(pack, "license"),
+        fps_hint: pack["fps_hint"].as_u64().map(|fps| fps as u32),
+        params: pack["params"].as_array().cloned().unwrap_or_default(),
+    }
+}
+
+/// `shader.list` → installed packs in daemon order.
+fn shader_list_from(socket: &Path) -> Result<ShaderList, IpcError> {
+    let reply = with_daemon(socket, |client| {
+        client.call(
+            owld_ipc::protocol::method::SHADER_LIST,
+            serde_json::json!({}),
+        )
+    })?;
+    Ok(ShaderList {
+        shaders: reply["shaders"]
+            .as_array()
+            .map(|packs| packs.iter().map(shader_pack_from).collect())
+            .unwrap_or_default(),
+    })
+}
+
+/// `shader.preview` → render (or fetch) the 512×512 PNG and inline it.
+fn shader_preview_from(socket: &Path, id: &str) -> Result<ShaderPreview, IpcError> {
+    let reply = with_daemon(socket, |client| {
+        client.call(
+            owld_ipc::protocol::method::SHADER_PREVIEW,
+            serde_json::json!({ "id": id }),
+        )
+    })?;
+    let path = field_str(&reply, "path");
+    let bytes = std::fs::read(&path).map_err(|error| IpcError {
+        code: "cache".to_string(),
+        message: format!(
+            "the daemon reported a preview at `{path}` but it could not be read: {error}"
+        ),
+    })?;
+    let mut size = [0u32; 2];
+    if let Some(pair) = reply["size"].as_array() {
+        for (slot, value) in size.iter_mut().zip(pair) {
+            *slot = value.as_u64().unwrap_or(0) as u32;
+        }
+    }
+
+    Ok(ShaderPreview {
+        id: reply["id"].as_str().unwrap_or(id).to_string(),
+        path,
+        size,
+        format: field_str(&reply, "format"),
+        bytes: reply["bytes"].as_u64().unwrap_or(0),
+        data_url: format!("data:image/png;base64,{}", base64(&bytes)),
+    })
+}
+
+/// `shader.params.get` → the values in effect (persisted by the daemon).
+fn shader_params_get_from(socket: &Path, id: &str) -> Result<ShaderParams, IpcError> {
+    let reply = with_daemon(socket, |client| {
+        client.call(
+            owld_ipc::protocol::method::SHADER_PARAMS_GET,
+            serde_json::json!({ "id": id }),
+        )
+    })?;
+    Ok(ShaderParams {
+        id: reply["id"].as_str().unwrap_or(id).to_string(),
+        values: reply["values"].clone(),
+    })
+}
+
+/// `shader.params.set` → merge, validate, persist, and apply the given values.
+fn shader_params_set_from(
+    socket: &Path,
+    id: &str,
+    values: &serde_json::Value,
+) -> Result<ShaderParams, IpcError> {
+    let reply = with_daemon(socket, |client| {
+        client.call(
+            owld_ipc::protocol::method::SHADER_PARAMS_SET,
+            serde_json::json!({ "id": id, "values": values }),
+        )
+    })?;
+    Ok(ShaderParams {
+        id: reply["id"].as_str().unwrap_or(id).to_string(),
+        values: reply["values"].clone(),
     })
 }
 
@@ -384,13 +523,13 @@ fn assign_wallpaper_to(
         let mut replies = Vec::new();
         if outputs.is_empty() {
             replies.push(client.call(
-                owe_ipc::protocol::method::WALLPAPER_SET,
+                owld_ipc::protocol::method::WALLPAPER_SET,
                 set_params(reference, None, transition),
             )?);
         } else {
             for output in outputs {
                 replies.push(client.call(
-                    owe_ipc::protocol::method::WALLPAPER_SET,
+                    owld_ipc::protocol::method::WALLPAPER_SET,
                     set_params(reference, Some(output.as_str()), transition),
                 )?);
             }
@@ -426,6 +565,54 @@ fn clear_wallpaper_on(socket: &Path, output: Option<&str>) -> Result<Vec<String>
     Ok(string_list(&reply, "cleared"))
 }
 
+fn governor_from(socket: &Path) -> Result<GovernorView, IpcError> {
+    let reply = with_daemon(socket, |client| {
+        client.call(owld_ipc::protocol::method::GOVERNOR_POLICY, serde_json::json!({}))
+    })?;
+    Ok(GovernorView {
+        policies: reply["policies"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        eco_mode: reply["eco_mode"].as_bool().unwrap_or(false),
+        focused: reply["focused"].as_str().map(str::to_string),
+        on_battery: reply["on_battery"].as_bool(),
+        battery_pct: reply["battery_pct"].as_u64().map(|pct| pct as u8),
+        paused: reply["policies"]
+            .as_object()
+            .is_some_and(|policies| policies.values().any(|policy| policy == "pause")),
+    })
+}
+
+fn governor_override_on(
+    socket: &Path,
+    policy: &str,
+    output: Option<&str>,
+) -> Result<GovernorView, IpcError> {
+    let mut params = serde_json::Map::new();
+    params.insert("policy".to_string(), serde_json::json!(policy));
+    if let Some(output) = output {
+        params.insert("output".to_string(), serde_json::json!(output));
+    }
+    with_daemon(socket, |client| {
+        client.call(
+            owld_ipc::protocol::method::GOVERNOR_OVERRIDE,
+            serde_json::Value::Object(params),
+        )
+    })?;
+    governor_from(socket)
+}
+
+fn governor_eco_on(socket: &Path, enabled: bool) -> Result<GovernorView, IpcError> {
+    with_daemon(socket, |client| {
+        client.call(
+            owld_ipc::protocol::method::GOVERNOR_ECO,
+            serde_json::json!({ "enabled": enabled }),
+        )
+    })?;
+    governor_from(socket)
+}
+
 fn stats_from(socket: &Path, output: Option<&str>) -> Result<StatsView, IpcError> {
     let mut params = serde_json::Map::new();
     if let Some(output) = output {
@@ -433,7 +620,7 @@ fn stats_from(socket: &Path, output: Option<&str>) -> Result<StatsView, IpcError
     }
     let reply = with_daemon(socket, |client| {
         client.call(
-            owe_ipc::protocol::method::STATS_GET,
+            owld_ipc::protocol::method::STATS_GET,
             serde_json::Value::Object(params),
         )
     })?;
@@ -460,7 +647,7 @@ fn playback_command_from(
     params.insert("cmd".to_string(), command.clone());
     let reply = with_daemon(socket, |client| {
         client.call(
-            owe_ipc::protocol::method::PLAYBACK_CMD,
+            owld_ipc::protocol::method::PLAYBACK_CMD,
             serde_json::Value::Object(params),
         )
     })?;
@@ -487,7 +674,7 @@ fn playback_command_from(
 fn shell_status_from(socket: &Path) -> ShellStatus {
     let reply = match with_daemon(socket, |client| {
         client.call(
-            owe_ipc::protocol::method::SHELL_STATUS,
+            owld_ipc::protocol::method::SHELL_STATUS,
             serde_json::json!({}),
         )
     }) {
@@ -547,7 +734,7 @@ fn patch_shell_from(socket: &Path, patch: &ShellPatch) -> Result<ShellStatus, Ip
         .map_err(|error| IpcError::unreachable(format!("cannot encode the patch: {error}")))?;
     let reply = with_daemon(socket, |client| {
         client.call(
-            owe_ipc::protocol::method::CONFIG_PATCH,
+            owld_ipc::protocol::method::CONFIG_PATCH,
             serde_json::json!({ "patch": body }),
         )
     })?;
@@ -814,6 +1001,17 @@ struct PlaybackResult {
     states: Vec<PlaybackState>,
 }
 
+/// The governor's live view: what it decided per output and the facts behind it.
+#[derive(Debug, Serialize)]
+struct GovernorView {
+    policies: serde_json::Map<String, serde_json::Value>,
+    eco_mode: bool,
+    focused: Option<String>,
+    on_battery: Option<bool>,
+    battery_pct: Option<u8>,
+    paused: bool,
+}
+
 #[derive(Debug, Serialize)]
 struct StatsRow {
     output: String,
@@ -899,7 +1097,7 @@ impl DaemonStatus {
 /// Blocking IPC work — always called off the UI thread.
 fn probe_daemon() -> DaemonStatus {
     probe_resolved_socket(
-        std::env::var_os("OWE_SOCKET").as_deref(),
+        std::env::var_os("OWLD_SOCKET").as_deref(),
         std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
     )
 }
@@ -923,12 +1121,12 @@ fn probe_resolved_socket(
 fn probe_socket(socket: &Path) -> DaemonStatus {
     let socket_path = socket.display().to_string();
 
-    let mut client = match owe_ipc::Client::connect_with_timeout(socket, PROBE_TIMEOUT) {
+    let mut client = match owld_ipc::Client::connect_with_timeout(socket, PROBE_TIMEOUT) {
         Ok(client) => client,
         Err(error) => return DaemonStatus::unreachable(socket_path, error.to_string()),
     };
 
-    match client.hello("owe", env!("CARGO_PKG_VERSION")) {
+    match client.hello("owld", env!("CARGO_PKG_VERSION")) {
         Ok(reply) => DaemonStatus {
             connected: true,
             socket_path,
@@ -980,6 +1178,37 @@ async fn library_thumbnail(id: i64) -> Result<Thumbnail, IpcError> {
     run_blocking(move || library_thumb_from(&socket, id)).await
 }
 
+/// List installed shader packs with their declared parameters.
+#[tauri::command]
+async fn shader_list() -> Result<ShaderList, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || shader_list_from(&socket)).await
+}
+
+/// Render (or fetch) a pack's cached 512×512 preview.
+#[tauri::command]
+async fn shader_preview(id: String) -> Result<ShaderPreview, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || shader_preview_from(&socket, &id)).await
+}
+
+/// Read a pack's effective (daemon-persisted) parameter values.
+#[tauri::command]
+async fn shader_params_get(id: String) -> Result<ShaderParams, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || shader_params_get_from(&socket, &id)).await
+}
+
+/// Send changed values for one pack; the daemon merges, validates and persists.
+#[tauri::command]
+async fn shader_params_set(
+    id: String,
+    values: serde_json::Value,
+) -> Result<ShaderParams, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || shader_params_set_from(&socket, &id, &values)).await
+}
+
 /// Ask the daemon about its outputs (the state it also renders on).
 #[tauri::command]
 async fn list_outputs() -> Result<OutputsView, IpcError> {
@@ -1022,6 +1251,57 @@ async fn clear_wallpaper(output: Option<String>) -> Result<Vec<String>, IpcError
     run_blocking(move || clear_wallpaper_on(&socket, output.as_deref())).await
 }
 
+/// Read the governor's per-output policies.
+#[tauri::command]
+async fn governor_policy() -> Result<GovernorView, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || governor_from(&socket)).await
+}
+
+/// Pause every clock (`pause`) or hand control back to the rules (`auto`).
+#[tauri::command]
+async fn governor_override(
+    policy: String,
+    output: Option<String>,
+) -> Result<GovernorView, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || governor_override_on(&socket, &policy, output.as_deref())).await
+}
+
+/// Toggle the eco preset without editing the config file.
+#[tauri::command]
+async fn governor_eco(enabled: bool) -> Result<GovernorView, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || governor_eco_on(&socket, enabled)).await
+}
+
+/// Read the timed-rotation cursor.
+#[tauri::command]
+async fn playlist_status() -> Result<serde_json::Value, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || {
+        with_daemon(&socket, |client| {
+            client.call(owld_ipc::protocol::method::PLAYLIST_STATUS, serde_json::json!({}))
+        })
+    })
+    .await
+}
+
+/// Advance to the next (or a random) wallpaper in the playlist.
+#[tauri::command]
+async fn playlist_next(random: bool) -> Result<serde_json::Value, IpcError> {
+    let socket = daemon_socket()?;
+    run_blocking(move || {
+        with_daemon(&socket, |client| {
+            client.call(
+                owld_ipc::protocol::method::PLAYLIST_NEXT,
+                serde_json::json!({ "random": random }),
+            )
+        })
+    })
+    .await
+}
+
 /// Ask the daemon which shell backend it is using, and why.
 #[tauri::command]
 async fn shell_status() -> Result<ShellStatus, IpcError> {
@@ -1057,8 +1337,35 @@ where
     }
 }
 
-/// `OWE_SOCKET` (the client-side override) must win over XDG discovery, so the GUI
+/// `OWLD_SOCKET` (the client-side override) must win over XDG discovery, so the GUI
 /// can be aimed at a second daemon — and so these tests can aim it at a stub.
+/// Run a tray action off the UI thread; failures are logged, not dialogs.
+fn spawn_tray_call(action: &'static str, output: Option<String>) {
+    std::thread::spawn(move || {
+        let socket = match daemon_socket() {
+            Ok(socket) => socket,
+            Err(error) => {
+                eprintln!("owld tray: {error:?}");
+                return;
+            }
+        };
+        let result = match action {
+            "pause" | "auto" => governor_override_on(&socket, action, output.as_deref()).map(|_| ()),
+            "next" | "random" => with_daemon(&socket, |client| {
+                client.call(
+                    owld_ipc::protocol::method::PLAYLIST_NEXT,
+                    serde_json::json!({ "random": action == "random" }),
+                )
+            })
+            .map(|_| ()),
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
+            eprintln!("owld tray: {action} failed: {error:?}");
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         // P0 plugin set (IMPLEMENTATION-PLAN Phase 0). They are registered now
@@ -1072,13 +1379,50 @@ fn main() {
         ))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        // Tray controls are daemon-independent: they talk to the socket in a
+        // worker thread, so a hidden window never blocks the menu (PRD-F-33).
+        .setup(|app| {
+            let pause = MenuItem::with_id(app, "pause", "Pause wallpapers", true, None::<&str>)?;
+            let resume = MenuItem::with_id(app, "resume", "Resume", true, None::<&str>)?;
+            let next = MenuItem::with_id(app, "next", "Next wallpaper", true, None::<&str>)?;
+            let random = MenuItem::with_id(app, "random", "Random wallpaper", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit OWLD", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&pause, &resume, &next, &random, &quit])?;
+            let icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or_else(|| tauri::Error::AssetNotFound("default window icon".into()))?;
+            TrayIconBuilder::new()
+                .icon(icon)
+                .menu(&menu)
+                .tooltip("OWLD")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "pause" => spawn_tray_call("pause", None),
+                    "resume" => spawn_tray_call("auto", None),
+                    "next" => spawn_tray_call("next", None),
+                    "random" => spawn_tray_call("random", None),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             daemon_status,
             library_index,
             library_scan,
             library_thumbnail,
+            shader_list,
+            shader_preview,
+            shader_params_get,
+            shader_params_set,
             list_outputs,
             stats,
+            governor_policy,
+            governor_override,
+            governor_eco,
+            playlist_status,
+            playlist_next,
             playback_command,
             assign_wallpaper,
             clear_wallpaper,
@@ -1086,7 +1430,7 @@ fn main() {
             patch_shell
         ])
         .run(tauri::generate_context!())
-        .expect("failed to start the OWE window");
+        .expect("failed to start the OWLD window");
 }
 
 /// The record/replay harness (IMPLEMENTATION-PLAN Phase 2, "GUI mock-daemon test
@@ -1098,8 +1442,8 @@ mod replay;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use owe_ipc::protocol::{ErrorBody, ErrorCode, method};
-    use owe_ipc::{Handler, RequestFrame, Server};
+    use owld_ipc::protocol::{ErrorBody, ErrorCode, method};
+    use owld_ipc::{Handler, RequestFrame, Server};
     use serde_json::{Value, json};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -1116,6 +1460,10 @@ mod tests {
         /// Where the stub claims the cached thumbnail lives. Points nowhere until
         /// a test aims it at a real file, so "no thumbnail" is the default state.
         thumbnail_path: Mutex<String>,
+        /// Where the stub claims a rendered shader preview lives.
+        shader_preview_path: Mutex<String>,
+        /// The daemon's persisted shader values, as `params.set` leaves them.
+        shader_values: Mutex<Value>,
     }
 
     impl StubDaemon {
@@ -1125,6 +1473,14 @@ mod tests {
                 hello_count: AtomicUsize::new(0),
                 fail_with: None,
                 thumbnail_path: Mutex::new("/nonexistent/thumb.png".to_string()),
+                shader_preview_path: Mutex::new("/nonexistent/preview.png".to_string()),
+                shader_values: Mutex::new(json!({
+                    "speed": { "type": "float", "value": 1.0 },
+                    "density": { "type": "int", "value": 4 },
+                    "mirror": { "type": "bool", "value": false },
+                    "tint": { "type": "color", "value": [0.2, 0.4, 0.8, 1.0] },
+                    "center": { "type": "vec2", "value": [0.5, 0.5] },
+                })),
             }
         }
 
@@ -1138,6 +1494,11 @@ mod tests {
         /// Aim the stub's `library.thumb` reply at a real file.
         fn serve_thumbnail(&self, path: &Path) {
             *self.thumbnail_path.lock().expect("stub lock") = path.display().to_string();
+        }
+
+        /// Aim the stub's `shader.preview` reply at a real file.
+        fn serve_preview(&self, path: &Path) {
+            *self.shader_preview_path.lock().expect("stub lock") = path.display().to_string();
         }
 
         fn ask(&self, request: &RequestFrame) -> Result<Value, ErrorBody> {
@@ -1219,6 +1580,72 @@ mod tests {
                     "cached": false,
                     "source": "/walls/a.png",
                 })),
+                method::SHADER_LIST => Ok(json!({
+                    "shaders": [{
+                        "id": "aurora",
+                        "name": "Aurora",
+                        "version": "1.0.0",
+                        "author": "owld",
+                        "license": "MIT",
+                        "entrypoint": "aurora.wgsl",
+                        "fps_hint": 60,
+                        "params": [
+                            {
+                                "name": "speed",
+                                "type": { "type": "float", "min": 0.1, "max": 4.0 },
+                                "default": { "type": "float", "value": 1.0 },
+                            },
+                            {
+                                "name": "density",
+                                "type": { "type": "int", "min": 1, "max": 16 },
+                                "default": { "type": "int", "value": 4 },
+                            },
+                            {
+                                "name": "mirror",
+                                "type": { "type": "bool" },
+                                "default": { "type": "bool", "value": false },
+                            },
+                            {
+                                "name": "tint",
+                                "type": { "type": "color" },
+                                "default": {
+                                    "type": "color",
+                                    "value": [0.2, 0.4, 0.8, 1.0],
+                                },
+                            },
+                            {
+                                "name": "center",
+                                "type": { "type": "vec2", "min": null, "max": null },
+                                "default": { "type": "vec2", "value": [0.5, 0.5] },
+                            },
+                        ],
+                    }],
+                })),
+                method::SHADER_PREVIEW => Ok(json!({
+                    "id": request.params["id"],
+                    "path": self.shader_preview_path.lock().expect("stub lock").clone(),
+                    "size": [512, 512],
+                    "format": "png",
+                    "bytes": 8,
+                })),
+                method::SHADER_PARAMS_GET => Ok(json!({
+                    "id": request.params["id"],
+                    "values": self.shader_values.lock().expect("stub lock").clone(),
+                })),
+                method::SHADER_PARAMS_SET => {
+                    let mut values = self.shader_values.lock().expect("stub lock");
+                    if let (Some(stored), Some(sent)) =
+                        (values.as_object_mut(), request.params["values"].as_object())
+                    {
+                        for (name, value) in sent {
+                            stored.insert(name.clone(), value.clone());
+                        }
+                    }
+                    Ok(json!({
+                        "id": request.params["id"],
+                        "values": values.clone(),
+                    }))
+                }
                 method::OUTPUTS_LIST => Ok(json!({
                     "outputs": [{
                         "name": "eDP-1",
@@ -1307,7 +1734,7 @@ mod tests {
     /// requests shutdown. A guard makes the stop part of the type instead of a
     /// line each test has to remember (and that a failing assertion would skip).
     struct Running {
-        shutdown: owe_ipc::Shutdown,
+        shutdown: owld_ipc::Shutdown,
         handle: Option<std::thread::JoinHandle<()>>,
     }
 
@@ -1554,6 +1981,115 @@ mod tests {
             let (_, params) = asks.last().expect("recorded");
             assert_eq!(params["source"]["path"], json!("/walls/a.png"));
         }
+    }
+
+    #[test]
+    fn a_shader_reference_becomes_a_shader_name_source() {
+        let daemon = Arc::new(StubDaemon::new());
+        let (socket, _dir, _running) = start_stub(Arc::clone(&daemon));
+
+        assign_wallpaper_to(&socket, "shader:aurora", &[], None).expect("apply");
+
+        let asks = daemon.asks.lock().unwrap();
+        let (_, params) = asks.last().expect("recorded");
+        assert_eq!(params["source"], json!({ "name": "aurora" }));
+        assert!(params["source"].get("path").is_none());
+    }
+
+    #[test]
+    fn a_shader_list_describes_packs_and_params() {
+        let daemon = Arc::new(StubDaemon::new());
+        let (socket, _dir, _running) = start_stub(Arc::clone(&daemon));
+
+        let list = shader_list_from(&socket).expect("list");
+        assert_eq!(list.shaders.len(), 1);
+        let pack = &list.shaders[0];
+        assert_eq!(pack.id, "aurora");
+        assert_eq!(pack.name, "Aurora");
+        assert_eq!(pack.version, "1.0.0");
+        assert_eq!(pack.fps_hint, Some(60));
+        assert_eq!(pack.params.len(), 5);
+        // The editor renders straight from these descriptors, so the bounds and
+        // the declared type have to survive unchanged.
+        assert_eq!(pack.params[0]["name"], json!("speed"));
+        assert_eq!(pack.params[0]["type"]["type"], json!("float"));
+        assert_eq!(pack.params[0]["type"]["min"], json!(0.1));
+        assert_eq!(pack.params[0]["type"]["max"], json!(4.0));
+        assert_eq!(pack.params[0]["default"]["value"], json!(1.0));
+        assert_eq!(pack.params[2]["type"]["type"], json!("bool"));
+    }
+
+    #[test]
+    fn a_shader_preview_is_inlined_after_rendering() {
+        let daemon = Arc::new(StubDaemon::new());
+        let (socket, dir, _running) = start_stub(Arc::clone(&daemon));
+        let png = b"\x89PNG\r\n\x1a\n";
+        let path = dir.path().join("aurora-512.png");
+        std::fs::write(&path, png).expect("write preview");
+        daemon.serve_preview(&path);
+
+        let preview = shader_preview_from(&socket, "aurora").expect("preview");
+        assert_eq!(preview.id, "aurora");
+        assert_eq!(preview.size, [512, 512]);
+        assert_eq!(preview.format, "png");
+        assert_eq!(
+            preview.data_url,
+            "data:image/png;base64,iVBORw0KGgo=",
+            "the webview can only show bytes inlined into the document"
+        );
+
+        let asks = daemon.asks.lock().unwrap();
+        let (_, params) = asks.last().expect("recorded");
+        assert_eq!(params, &json!({ "id": "aurora" }));
+    }
+
+    #[test]
+    fn a_preview_that_vanishes_is_reported_as_a_cache_error() {
+        let daemon = Arc::new(StubDaemon::new());
+        let (socket, _dir, _running) = start_stub(Arc::clone(&daemon));
+
+        let error = shader_preview_from(&socket, "aurora").expect_err("missing file");
+        assert_eq!(error.code, "cache");
+        assert!(
+            error.message.contains("/nonexistent/preview.png"),
+            "the message must name the file the daemon claimed: {}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn shader_params_survive_a_set_and_a_get() {
+        // The reopen path: whatever `set` persisted must come back from `get`,
+        // merged over defaults rather than replaced outright.
+        let daemon = Arc::new(StubDaemon::new());
+        let (socket, _dir, _running) = start_stub(Arc::clone(&daemon));
+
+        let saved = shader_params_set_from(
+            &socket,
+            "aurora",
+            &json!({ "speed": { "type": "float", "value": 2.5 } }),
+        )
+        .expect("set");
+        assert_eq!(saved.id, "aurora");
+        assert_eq!(saved.values["speed"]["value"], json!(2.5));
+        assert_eq!(
+            saved.values["density"]["value"],
+            json!(4),
+            "untouched params keep their effective value"
+        );
+
+        {
+            let asks = daemon.asks.lock().unwrap();
+            let (method_name, params) = asks.last().expect("recorded");
+            assert_eq!(method_name, method::SHADER_PARAMS_SET);
+            assert_eq!(params["id"], json!("aurora"));
+            assert_eq!(params["values"]["speed"]["type"], json!("float"));
+            assert_eq!(params["values"]["speed"]["value"], json!(2.5));
+        }
+
+        let reopened = shader_params_get_from(&socket, "aurora").expect("get");
+        assert_eq!(reopened.values["speed"]["value"], json!(2.5));
+        assert_eq!(reopened.values["tint"]["value"], json!([0.2, 0.4, 0.8, 1.0]));
     }
 
     #[test]

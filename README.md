@@ -1,30 +1,29 @@
-# OWE — Open Wallpaper Engine
+# OWLD — Open Wallpaper Daemon
 
 A low-resource live-wallpaper engine and manager for Wayland Linux, targeting **Hyprland** and
 **Caelestia Shell** first. GPL-3.0-or-later.
 
-- **`owed`** — the daemon that renders still images, animated images, and video on
-  layer-shell background surfaces, with GPU transitions and per-output frame clocks.
-  WGSL shader wallpapers are planned for Phase 5, not implemented yet.
-- **`owe`** — Tauri v2 + React desktop app (library, per-monitor assignment, settings).
-- **`owectl`** — thin CLI for scripts and keybinds.
+- **`owld`** — the daemon that renders still images, animated images, video and WGSL
+  shader packs on layer-shell background surfaces, with GPU transitions, per-output
+  clocks, an automatic resource governor and a timed playlist.
+- **OWLD GUI** — Tauri v2 + React desktop app (library, outputs, playback, shader gallery,
+  governor card, playlist, tray menu).
+- **`owlctl`** — thin CLI for scripts and keybinds.
 
-> **Status: alpha — Phases 0–4 implemented in the development worktree (package version
-> remains 0.3.0 until the P4 gate closes).** Static images render on
-> Hyprland layer-shell background surfaces, with GPU transitions, an indexed wallpaper
-> library with cached thumbnails, hotplug handling, session restore, Caelestia routing,
-> and typed Hyprland events. **Animated images and video now decode and play:** the daemon
-> has a per-output frame clock, Wayland frame-callback pacing, bounded frame memory,
-> play/pause/seek/loop IPC, CLI controls, GUI playback controls, decode statistics, and
-> live Hyprland GIF/video probes. Video uses GStreamer with an FFmpeg fallback; hardware
-> decode is reported only when the local VA-API driver actually negotiates it. **Zero-copy
-> dma-buf import, the long-duration P4 performance gate, and fuzz targets remain explicit
-> follow-ups.** Shader wallpapers and the automatic resource governor are still Phases 5–6.
-> Performance targets remain `UNVERIFIED` until the Phase 6 benchmark publishes measurements.
+> **Status: release candidate — all product phases implemented; remaining work is
+> release evidence, not features.** Static/animated/video/shader content renders
+> on Hyprland layer-shell, with GPU transitions, an indexed library and cached thumbnails,
+> hotplug, session restore, Caelestia routing, typed Hyprland events, playback IPC,
+> shader hot reload and parameter persistence, the governor rule table (fullscreen,
+> battery, DPMS/idle, eco preset, manual override), playlists, systemd packaging, the
+> `owld-bench` harness and a published Reference-Profile benchmark.
 >
-> Evidence tables and the remaining P4 gate items are in
-> [`docs/IMPLEMENTATION-PLAN.md`](./docs/IMPLEMENTATION-PLAN.md) §0.1, §1.1, §2.1, §3.1,
-> and §4.1.
+> **Honest limits:** presentation is still SHM+wgpu readback, so 30 fps is the practical
+> playback ceiling and shader wallpapers cost ~22 % of one core at 1366×768 (revising the original ≤1 % shader target). 4K animated content peaks at ~306 MiB,
+> cache cap plus the 4K working set. Hardware recordings for fullscreen/battery governor
+> rules, competitor benchmark adapters and a fresh-VM install pass remain open; the
+> documented fuzz smoke is clean but the 24 h soak has not been run.
+>
 
 ## Implemented and remaining
 
@@ -34,35 +33,31 @@ library indexing and thumbnails, hotplug reconciliation, session restore, Hyprla
 Caelestia shell-routed and daemon-drawn modes, IPC/CLI/Tauri/React playback controls,
 decode statistics, and live compositor smoke probes.
 
-**Not complete yet:**
+**Still open before 1.0:**
 
-- **P4 release gate:** dma-buf zero-copy import, ten-minute/4K RSS and multi-cap stability
-  measurements, and fuzz targets remain open.
-- **P5:** WGSL shader packs, shader previews, and shader GUI controls are not implemented.
-- **P6:** the automatic resource governor, published benchmark report, systemd packaging,
-  and tray/rotation features are not implemented; the current pause/resume path is a
-  manual override.
-- **P7:** release packaging, plugin ABI, and ecosystem features are not implemented.
-
-## Documentation
-
-The complete doc set lives in [`docs/`](./docs/README.md) — PRD, TRD, architecture + ADRs,
-backend design, implementation plan with phase gates, UI design (stub), strategy, and the
-reference-code map.
+- **P4:** dma-buf zero-copy import (deferred; SHM+readback is the supported path). The
+  ten-minute soak passes (peak 104.4 MiB, 0 % growth); 4K animated is measured, not waived.
+- **P6:** recorded fullscreen/battery runs on real hardware, UPower replay and
+  competitor benchmark adapters (CPU-busy sampler, eco toggle and UPower push are done).
+- **P7:** fresh-VM/systemd-session install pass on Zorin/Ubuntu and Arch, and a
+  COPR/package matrix. The package installs cleanly in a stock Ubuntu 24.04 container;
+  the 15–20k-run fuzz smoke across all four targets is clean and both lockfiles audit
+  clean. The 24 h fuzz soak was deliberately not run.
+- **Post-1.0:** plugin ABI (F-34), reactive uniforms (F-36), UI redesign wave (F-40),
+  Shadertoy GLSL→WGSL helper, per-entry playlist durations.
 
 ## Repository layout
 
 ```
-crates/owe-core    config model + validation, content model   (pure logic, heavily tested)
-crates/owe-ipc     IPC protocol v1: framing, server, client
-crates/owe-media   still/animated/video decoding, frame cache, runtime probes
-crates/owe-render  wgpu rendering, transitions, and layer-shell presentation
-crates/owed        the daemon binary
-crates/owectl      control CLI
-crates/owe-shell-* shell backends: hyprland, caelestia, generic-layer-shell
+crates/owld-core    config model + validation, content model   (pure logic, heavily tested)
+crates/owld-ipc     IPC protocol v1: framing, server, client
+crates/owld-media   still/animated/video decoding, frame cache, runtime probes
+crates/owld-render  wgpu rendering, transitions, and layer-shell presentation
+crates/owld        the daemon binary
+crates/owlctl      control CLI
+crates/owld-shell-* shell backends: hyprland, caelestia, generic-layer-shell
 app/               Tauri v2 + React GUI (app/src-tauri is built by its own CI job)
-docs/              the doc set (start at docs/README.md)
-reference/         pinned clones of studied repos (gitignored, never built — see docs/REFERENCE-CODE-MAP.md)
+reference/         pinned clones of studied repos (gitignored, never built)
 ```
 
 ## Build
@@ -77,12 +72,12 @@ cd app && pnpm install --frozen-lockfile && pnpm build
 (cd src-tauri && cargo test)
 
 # Validate a config file without starting the daemon
-cargo run -p owed -- --check-config --config ./docs/examples/config.toml
+cargo run -p owld -- --check-config --config ./examples/config.toml
 
 # Daemon + CLI round trip (the daemon is session-scoped: give it a sandbox)
-./target/debug/owed --config ./docs/examples/config.toml &
-./target/debug/owectl hello
-./target/debug/owectl kill
+./target/debug/owld --config ./examples/config.toml &
+./target/debug/owlctl hello
+./target/debug/owlctl kill
 ```
 
 ### Use it
@@ -90,30 +85,30 @@ cargo run -p owed -- --check-config --config ./docs/examples/config.toml
 The daemon renders on a background layer surface; the CLI talks to it over the session socket.
 
 ```bash
-owed &
+owld &
 
-owectl hello                                  # version, capabilities, what this build cannot do yet
-owectl monitors                               # every output: size, state, current wallpaper
+owlctl hello                                  # version, capabilities, what this build cannot do yet
+owlctl monitors                               # every output: size, state, current wallpaper
 
 # Index your folders once, then browse them by reference.
-owectl library scan                           # walks `library.paths` from the config
-owectl library scan ~/Pictures/Wallpapers    # or an explicit folder
-owectl library list --filter aurora --page 1
+owlctl library scan                           # walks `library.paths` from the config
+owlctl library scan ~/Pictures/Wallpapers    # or an explicit folder
+owlctl library list --filter aurora --page 1
 
 # Apply: a path or a `library:<id>` reference, to one output or all of them.
-owectl set ~/Pictures/wallpapers/one.png      # every output
-owectl set library:12 -m eDP-1                # one output, by its stable library id
-owectl set library:12 --transition wave --duration-ms 450
-owectl get --monitor eDP-1                    # prints the path, or nothing if OWE applied none
-owectl library thumb 12                       # materialise (or find) one cached thumbnail
-owectl pause  # / resume: governor override
-owectl playback pause -m eDP-1
-owectl playback seek 1.5 -m eDP-1
-owectl playback loop 0 5 -m eDP-1
-owectl playback play -m eDP-1
-owectl stats
-owectl clear -m eDP-1
-owectl kill
+owlctl set ~/Pictures/wallpapers/one.png      # every output
+owlctl set library:12 -m eDP-1                # one output, by its stable library id
+owlctl set library:12 --transition wave --duration-ms 450
+owlctl get --monitor eDP-1                    # prints the path, or nothing if OWLD applied none
+owlctl library thumb 12                       # materialise (or find) one cached thumbnail
+owlctl pause  # / resume: governor override
+owlctl playback pause -m eDP-1
+owlctl playback seek 1.5 -m eDP-1
+owlctl playback loop 0 5 -m eDP-1
+owlctl playback play -m eDP-1
+owlctl stats
+owlctl clear -m eDP-1
+owlctl kill
 ```
 
 `--json` prints the raw reply for scripting. Exit codes: `0` success, `1` the daemon refused
@@ -126,7 +121,7 @@ wallpaper, a transition picker fed from the daemon's own config, per-output assi
 controls, and per-output decode/FPS/cache statistics — and says when the daemon is not
 running instead of failing silently.
 
-After `owectl clear` the output has no OWE wallpaper, so a previous wallpaper tool
+After `owlctl clear` the output has no OWLD wallpaper, so a previous wallpaper tool
 (`swaybg`, `swww`, Caelestia) needs to be re-run if you were using one.
 
 ### GUI
@@ -148,7 +143,7 @@ cd app && pnpm install && pnpm tauri dev
 ./scripts/headless-smoke.sh --session  # against the running session
 
 # Regenerate the placeholder app icons (deterministic, no image editor involved)
-cargo run -p owe-render --example gen-app-icons
+cargo run -p owld-render --example gen-app-icons
 
 # End to end on the session you are logged into: apply a four-colour test image,
 # prove it reached the screen by sampling a screenshot, assert the layer surface,

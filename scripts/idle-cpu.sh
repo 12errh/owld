@@ -18,8 +18,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DAEMON="$ROOT/target/debug/owed"
-CLI="$ROOT/target/debug/owectl"
+DAEMON="$ROOT/target/debug/owld"
+CLI="$ROOT/target/debug/owlctl"
 SECONDS_TO_SAMPLE="${1:-60}"
 # NFR-PERF-1 as written in the TRD: under 1% of one core while idle on the
 # Reference Profile. 1% of 60 s = 0.6 s = 60 ticks at 100 Hz.
@@ -38,7 +38,7 @@ export XDG_RUNTIME_DIR="$sandbox/run"
 export XDG_CONFIG_HOME="$sandbox/config"
 export XDG_STATE_HOME="$sandbox/state"
 export XDG_CACHE_HOME="$sandbox/cache"
-mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/owe" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/owld" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 for s in "$real_runtime"/wayland-*; do
   case "$s" in *.lock) continue ;; esac
   [ -e "$s" ] && ln -sf "$s" "$XDG_RUNTIME_DIR/"
@@ -78,10 +78,10 @@ step "start the daemon and apply a wallpaper"
 "$DAEMON" >"$sandbox/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 50); do
-  [ -S "$XDG_RUNTIME_DIR/owe/socket" ] && break
+  [ -S "$XDG_RUNTIME_DIR/owld/socket" ] && break
   sleep 0.1
 done
-[ -S "$XDG_RUNTIME_DIR/owe/socket" ] || { cat "$sandbox/daemon.log"; fail "daemon did not start"; }
+[ -S "$XDG_RUNTIME_DIR/owld/socket" ] || { cat "$sandbox/daemon.log"; fail "daemon did not start"; }
 "$CLI" set "$image"
 "$CLI" monitors
 

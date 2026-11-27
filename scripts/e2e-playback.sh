@@ -3,8 +3,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-daemon="$root/target/debug/owed"
-cli="$root/target/debug/owectl"
+daemon="$root/target/debug/owld"
+cli="$root/target/debug/owlctl"
 sandbox="$(mktemp -d)"
 real_runtime="${XDG_RUNTIME_DIR:?}"
 daemon_pid=""
@@ -27,7 +27,7 @@ export XDG_RUNTIME_DIR="$sandbox/run"
 export XDG_CONFIG_HOME="$sandbox/config"
 export XDG_STATE_HOME="$sandbox/state"
 export XDG_CACHE_HOME="$sandbox/cache"
-mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/owe" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/owld" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
 for socket in "$real_runtime"/wayland-*; do
     case "$socket" in
@@ -48,10 +48,10 @@ printf '%s\n' \
 "$daemon" --config "$config" >"$sandbox/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 100); do
-    [ -S "$XDG_RUNTIME_DIR/owe/socket" ] && break
+    [ -S "$XDG_RUNTIME_DIR/owld/socket" ] && break
     sleep 0.1
 done
-[ -S "$XDG_RUNTIME_DIR/owe/socket" ] || {
+[ -S "$XDG_RUNTIME_DIR/owld/socket" ] || {
     printf '%s\n' 'daemon did not create its socket' >&2
     exit 1
 }
@@ -78,7 +78,7 @@ print(
 PY
 }
 
-gif="$root/crates/owe-media/tests/fixtures/anim-3frame.gif"
+gif="$root/crates/owld-media/tests/fixtures/anim-3frame.gif"
 "$cli" set "$gif" >/dev/null
 sleep 1
 "$cli" --json stats >"$sandbox/gif-first.json"
@@ -91,7 +91,7 @@ check_advances "$sandbox/gif-first.json" "$sandbox/gif-second.json" animated-ima
 "$cli" playback loop 0 0.2 --monitor eDP-1 >/dev/null
 "$cli" clear eDP-1 >/dev/null
 
-video="$root/crates/owe-media/tests/fixtures/video-5frame.mp4"
+video="$root/crates/owld-media/tests/fixtures/video-5frame.mp4"
 "$cli" set "$video" >/dev/null
 sleep 1
 "$cli" --json stats >"$sandbox/video-first.json"

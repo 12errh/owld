@@ -1,5 +1,6 @@
-# OWE build artifacts
+# OWLD build artifacts
 /target/
+/target-ubuntu/
 app/src-tauri/target/
 app/src-tauri/gen/
 
@@ -27,3 +28,6 @@ __pycache__/
 
 # Freebuff agent state (per-checkout, not project content)
 .freebuff/
+
+# Local design/planning notes are intentionally not part of the public repo.
+/docs/

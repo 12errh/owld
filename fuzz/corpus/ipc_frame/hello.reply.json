@@ -1,0 +1,1 @@
+{"v": 1, "id": "1", "ok": {"server_version": "0.3.0", "schema": {"major": 1, "minor": 2}, "capabilities": {"methods": ["hello", "wallpaper.set"], "events": ["wallpaper_changed"], "shell_backends": ["generic-layer-shell"], "content_kinds": ["static-image"], "media_backends": ["ffmpeg"], "transitions": ["fade"]}}}

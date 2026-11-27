@@ -1,0 +1,20 @@
+[Unit]
+Description=OWLD live wallpaper daemon
+Documentation=https://github.com/12errh/owld
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/owld
+Restart=on-failure
+RestartSec=2
+# Exit codes are the daemon's documented contract (BACKEND-DESIGN §8).
+SuccessExitStatus=0
+# The socket lives under $XDG_RUNTIME_DIR/owld and must be private to the user.
+RuntimeDirectory=owld
+RuntimeDirectoryMode=0700
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

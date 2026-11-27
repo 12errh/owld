@@ -1,0 +1,41 @@
+schema = 1
+id = "plasma"
+name = "Plasma"
+version = "1.0.0"
+author = "OWLD contributors"
+license = "MIT"
+entrypoint = "fs_main"
+fps_hint = 30
+
+[[params]]
+name = "time_scale"
+type = "float"
+min = 0.0
+max = 2.0
+default = 0.6
+
+[[params]]
+name = "scale"
+type = "float"
+min = 0.5
+max = 8.0
+default = 3.0
+
+[[params]]
+name = "warp"
+type = "float"
+min = 0.0
+max = 2.0
+default = 1.0
+
+[[params]]
+name = "tint"
+type = "color"
+default = [1.0, 0.85, 0.95, 1.0]
+
+[[params]]
+name = "contrast"
+type = "float"
+min = 0.5
+max = 3.0
+default = 1.2

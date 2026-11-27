@@ -7,7 +7,7 @@
 //! the daemon's real reply disagrees with our belief, the stub happily confirms it.
 //!
 //! This module closes that gap. `scripts/record-gui-fixtures.sh` captures the real
-//! `owed` binary's replies (headless, no compositor needed) into
+//! `owld` binary's replies (headless, no compositor needed) into
 //! `tests/fixtures/daemon-session.json`; the tests here serve those recorded bytes
 //! back through the same `Handler` interface the daemon implements and assert that
 //! the GUI's parsing produces usable views. A daemon-side wire change therefore
@@ -25,20 +25,20 @@
 //! The fixture stores replies only. The harness records what the GUI *asked* for,
 //! so the tests can assert the parameters the GUI constructs — which is the half of
 //! the contract the recording cannot supply, because the recorder drove the daemon
-//! through `owectl`, not through this code.
+//! through `owlctl`, not through this code.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use owe_ipc::Handler;
-use owe_ipc::protocol::{ErrorBody, ErrorCode, RequestFrame};
+use owld_ipc::Handler;
+use owld_ipc::protocol::{ErrorBody, ErrorCode, RequestFrame};
 use serde_json::Value;
 
 /// The literal a recorded reply uses for the fixture directory.
 const FIXTURE_DIR: &str = "$FIXTURE_DIR";
 
-/// A recorded daemon session, served as an [`owe_ipc::Handler`].
+/// A recorded daemon session, served as an [`owld_ipc::Handler`].
 #[derive(Debug)]
 pub struct Fixture {
     replies: BTreeMap<String, Value>,
@@ -155,7 +155,7 @@ use crate::{
 
 /// A fixture hosted on a temporary socket, stopped when this is dropped.
 struct Running {
-    shutdown: owe_ipc::Shutdown,
+    shutdown: owld_ipc::Shutdown,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -175,7 +175,7 @@ impl Drop for Running {
 fn start(fixture: Arc<Fixture>) -> (PathBuf, tempfile::TempDir, Running) {
     let dir = tempfile::tempdir().expect("temp dir");
     let socket = dir.path().join("socket");
-    let server = owe_ipc::Server::bind(&socket, fixture).expect("bind fixture server");
+    let server = owld_ipc::Server::bind(&socket, fixture).expect("bind fixture server");
     let shutdown = server.shutdown_signal();
     let handle = std::thread::spawn(move || {
         let _ = server.serve_blocking();

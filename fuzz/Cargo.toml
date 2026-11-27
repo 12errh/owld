@@ -1,0 +1,58 @@
+[package]
+name = "owld-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# The fuzz crate is its own workspace root so the root `cargo build/test`
+# never pulls libfuzzer-sys or a nightly-only dependency graph. It is the
+# same isolation trick as `app/src-tauri`, without editing the root manifest.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+tempfile = "3"
+
+[dependencies.owld-core]
+path = "../crates/owld-core"
+
+[dependencies.owld-ipc]
+path = "../crates/owld-ipc"
+
+[dependencies.owld-media]
+path = "../crates/owld-media"
+
+[[bin]]
+name = "ipc_frame"
+path = "fuzz_targets/ipc_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config_toml"
+path = "fuzz_targets/config_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "media_probe"
+path = "fuzz_targets/media_probe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shader_toml"
+path = "fuzz_targets/shader_toml.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

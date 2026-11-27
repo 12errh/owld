@@ -5,10 +5,10 @@
 # this drives the daemon on the session you are already logged into and proves
 # the wallpaper actually reached the screen by sampling pixels from a grim
 # screenshot. It restores nothing but the *empty* state: when it finishes the
-# output has no OWE wallpaper, so run `swww img ...` (or your shell's own
+# output has no OWLD wallpaper, so run `swww img ...` (or your shell's own
 # wallpaper command) afterwards if your desktop was using a wallpaper.
 #
-# Requirements: owed + owectl built (cargo build), hyprctl, grim, python3+PIL.
+# Requirements: owld + owlctl built (cargo build), hyprctl, grim, python3+PIL.
 #
 # Usage: scripts/e2e-hyprland.sh [--keep]
 #   --keep   leave the last wallpaper applied instead of clearing at the end.
@@ -16,8 +16,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DAEMON="$ROOT/target/debug/owed"
-CLI="$ROOT/target/debug/owectl"
+DAEMON="$ROOT/target/debug/owld"
+CLI="$ROOT/target/debug/owlctl"
 KEEP=0
 [ "${1:-}" = "--keep" ] && KEEP=1
 
@@ -37,9 +37,9 @@ export XDG_RUNTIME_DIR="$sandbox/run"
 export XDG_CONFIG_HOME="$sandbox/config"
 export XDG_STATE_HOME="$sandbox/state"
 export XDG_CACHE_HOME="$sandbox/cache"
-mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/owe" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/owld" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
-# The sandbox isolates OWE's socket, config and state — but the compositor's
+# The sandbox isolates OWLD's socket, config and state — but the compositor's
 # sockets live in the *real* runtime dir, and both the Wayland client (surface.rs)
 # and `hyprctl` (the Hyprland backend) find them through XDG_RUNTIME_DIR. Without
 # these symlinks the daemon legitimately reports "no outputs": there is no
@@ -97,16 +97,16 @@ step "starting the daemon"
 "$DAEMON" --config "$config" >"$sandbox/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 50); do
-  [ -S "$XDG_RUNTIME_DIR/owe/socket" ] && break
+  [ -S "$XDG_RUNTIME_DIR/owld/socket" ] && break
   sleep 0.1
 done
-[ -S "$XDG_RUNTIME_DIR/owe/socket" ] || { cat "$sandbox/daemon.log"; fail "no socket at $XDG_RUNTIME_DIR/owe/socket"; }
+[ -S "$XDG_RUNTIME_DIR/owld/socket" ] || { cat "$sandbox/daemon.log"; fail "no socket at $XDG_RUNTIME_DIR/owld/socket"; }
 echo "socket up, pid $daemon_pid"
 
-step "owectl hello"
+step "owlctl hello"
 "$CLI" hello
 
-step "owectl monitors (before)"
+step "owlctl monitors (before)"
 "$CLI" monitors
 "$CLI" monitors | grep -q . || fail "no outputs enumerated on a live Hyprland session"
 
@@ -117,10 +117,10 @@ grim "$before"
 step "apply the quadrant image to every output"
 "$CLI" set "$image"
 
-step "owectl get eDP-1"
+step "owlctl get eDP-1"
 "$CLI" get --monitor eDP-1
 
-step "owectl monitors (after)"
+step "owlctl monitors (after)"
 "$CLI" monitors
 
 step "layer-shell assertions (TRD FR-CORE-5)"
@@ -135,7 +135,7 @@ found = []
 for monitor, node in data.items():
     for level, entries in node.get("levels", {}).items():
         for entry in entries:
-            if entry.get("namespace") == "owe":
+            if entry.get("namespace") == "owld":
                 found.append((monitor, level, entry))
 
 if not found:
@@ -151,7 +151,7 @@ for monitor, level, entry in found:
     if entry.get("alpha") != 1:
         problems.append(f"{monitor}: alpha {entry.get('alpha')}, expected opaque")
     print(
-        f"  {monitor}: namespace=owe layer={level} (background)"
+        f"  {monitor}: namespace=owld layer={level} (background)"
         f" {entry.get('w')}x{entry.get('h')} at ({entry.get('x')},{entry.get('y')}) alpha={entry.get('alpha')}"
     )
 
@@ -249,7 +249,7 @@ step "pause / resume"
 "$CLI" resume
 
 step "session state file"
-state_file="$XDG_STATE_HOME/owe/session.json"
+state_file="$XDG_STATE_HOME/owld/session.json"
 [ -f "$state_file" ] || fail "no session state written at $state_file"
 cat "$state_file"
 grep -q "$image" "$state_file" || fail "session state does not record the applied wallpaper"

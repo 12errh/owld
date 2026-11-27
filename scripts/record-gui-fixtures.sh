@@ -4,7 +4,7 @@
 # WHY THIS EXISTS
 #   The GUI's unit tests use a hand-written stub daemon, which proves the GUI sends
 #   and reads the shapes *we believe* the daemon speaks. This script closes the
-#   other half of that gap: it captures the real `owed` binary's actual replies
+#   other half of that gap: it captures the real `owld` binary's actual replies
 #   (headless, no compositor needed) and commits them, so the replay test asserts
 #   against bytes the daemon really produced. If the daemon's wire shape drifts,
 #   re-running this and committing the diff is the intended workflow — a reviewable
@@ -30,13 +30,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 fixtures="$root/app/src-tauri/tests/fixtures"
 mkdir -p "$fixtures"
 
-echo "building owed + owectl…"
-cargo build --manifest-path "$root/Cargo.toml" -p owed -p owectl
+echo "building owld + owlctl…"
+cargo build --manifest-path "$root/Cargo.toml" -p owld -p owlctl
 
 tmp=$(mktemp -d)
-owed_pid=""
+owld_pid=""
 cleanup() {
-  if [ -n "$owed_pid" ]; then kill "$owed_pid" 2>/dev/null || true; wait "$owed_pid" 2>/dev/null || true; fi
+  if [ -n "$owld_pid" ]; then kill "$owld_pid" 2>/dev/null || true; wait "$owld_pid" 2>/dev/null || true; fi
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -47,7 +47,7 @@ export XDG_STATE_HOME="$tmp/state"
 export XDG_CACHE_HOME="$tmp/cache"
 export XDG_CONFIG_HOME="$tmp/config"
 export XDG_DATA_HOME="$tmp/data"
-mkdir -p "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME/owe" "$XDG_DATA_HOME"
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME/owld" "$XDG_DATA_HOME"
 chmod 700 "$XDG_RUNTIME_DIR"
 
 walls="$tmp/walls"
@@ -57,7 +57,7 @@ mkdir -p "$walls"
 cp "$root/tests/golden/transitions/fade-1280x720.png" "$walls/aurora.png"
 cp "$root/tests/golden/transitions/wipe-1920x1080.png" "$walls/forest.png"
 
-config="$XDG_CONFIG_HOME/owe/config.toml"
+config="$XDG_CONFIG_HOME/owld/config.toml"
 cat > "$config" <<EOF
 schema = 1
 
@@ -67,44 +67,44 @@ thumbnail_size = 256
 rescan_interval_secs = 0
 EOF
 
-owed="$root/target/debug/owed"
-owectl="$root/target/debug/owectl"
+owld="$root/target/debug/owld"
+owlctl="$root/target/debug/owlctl"
 
-echo "starting owed (headless)…"
-"$owed" --config "$config" > "$tmp/owed.log" 2>&1 &
-owed_pid=$!
+echo "starting owld (headless)…"
+"$owld" --config "$config" > "$tmp/owld.log" 2>&1 &
+owld_pid=$!
 
-socket="$XDG_RUNTIME_DIR/owe/socket"
+socket="$XDG_RUNTIME_DIR/owld/socket"
 for _ in $(seq 1 100); do
   [ -S "$socket" ] && break
-  if ! kill -0 "$owed_pid" 2>/dev/null; then
-    echo "owed exited before creating its socket; log:" >&2
-    cat "$tmp/owed.log" >&2
+  if ! kill -0 "$owld_pid" 2>/dev/null; then
+    echo "owld exited before creating its socket; log:" >&2
+    cat "$tmp/owld.log" >&2
     exit 1
   fi
   sleep 0.1
 done
 if [ ! -S "$socket" ]; then
-  echo "owed never created $socket; log:" >&2
-  cat "$tmp/owed.log" >&2
+  echo "owld never created $socket; log:" >&2
+  cat "$tmp/owld.log" >&2
   exit 1
 fi
 
 echo "recording replies…"
-"$owectl" hello --json                > "$tmp/hello.json"
-"$owectl" library scan --json         > "$tmp/scan.json"
-"$owectl" library list --json         > "$tmp/list.json"
-"$owectl" monitors --json             > "$tmp/outputs.json"
+"$owlctl" hello --json                > "$tmp/hello.json"
+"$owlctl" library scan --json         > "$tmp/scan.json"
+"$owlctl" library list --json         > "$tmp/list.json"
+"$owlctl" monitors --json             > "$tmp/outputs.json"
 
 item_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["items"][0]["id"])' "$tmp/list.json")
-"$owectl" library thumb "$item_id" --json > "$tmp/thumb.json"
+"$owlctl" library thumb "$item_id" --json > "$tmp/thumb.json"
 
 # The shell card: the live backend decision, then a patch round-trip. The patch
 # names whatever the status call just selected, so it exercises the reply shape
 # without moving the sandbox's state to a backend this build may not have.
-"$owectl" shell status --json > "$tmp/shell-status.json"
+"$owlctl" shell status --json > "$tmp/shell-status.json"
 selected=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["shell"]["backend"] or "auto")' "$tmp/shell-status.json")
-"$owectl" shell patch --backend "$selected" --json > "$tmp/shell-patch.json"
+"$owlctl" shell patch --backend "$selected" --json > "$tmp/shell-patch.json"
 
 thumb_path=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' "$tmp/thumb.json")
 if [ ! -f "$thumb_path" ]; then
@@ -131,9 +131,9 @@ thumb = load("thumb.json")
 thumb["path"] = "$FIXTURE_DIR/thumb.png"
 
 fixture = {
-    "recorded_with": f"owed {version}",
+    "recorded_with": f"owld {version}",
     "note": (
-        "Recorded by scripts/record-gui-fixtures.sh against the real owed binary "
+        "Recorded by scripts/record-gui-fixtures.sh against the real owld binary "
         "running headless (no compositor). Replies are verbatim daemon output; "
         "$FIXTURE_DIR is substituted by the replay daemon at serve time. Re-run the "
         "script and commit the diff when the wire shape changes."
@@ -154,4 +154,4 @@ with open(out_path, "w") as handle:
     handle.write("\n")
 PY
 
-echo "wrote $fixtures/daemon-session.json and $fixtures/thumb.png (owed $version)"
+echo "wrote $fixtures/daemon-session.json and $fixtures/thumb.png (owld $version)"

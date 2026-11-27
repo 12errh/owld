@@ -1,0 +1,38 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: package (.deb, Arch, RPM)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev
+      - name: Build release binaries
+        run: cargo build --release --locked
+      - name: Build .deb
+        run: bash packaging/build-deb.sh
+      - name: Build source tarball for Arch/RPM
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          git archive --prefix="owld-$version/" -o "target/owld-$version.tar.gz" HEAD
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/owld_*_amd64.deb
+            target/owld-*.tar.gz
+            packaging/arch/PKGBUILD
+            packaging/owld.spec
+          draft: true
+          generate_release_notes: true
