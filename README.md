@@ -80,6 +80,21 @@ cargo run -p owld -- --check-config --config ./examples/config.toml
 ./target/debug/owlctl kill
 ```
 
+### One-command dev session
+
+```bash
+./scripts/dev.sh                 # release daemon + GUI, builds what is missing
+./scripts/dev.sh --debug         # same, but debug binaries
+./scripts/dev.sh --no-gui        # daemon + CLI only
+./scripts/dev.sh --no-build      # reuse the existing binaries
+```
+
+The script installs the bundled shader packs into
+`${XDG_DATA_HOME:-~/.local/share}/owld/shaders`, starts `owld` in the background,
+prints `hello`/`monitors`, then launches the Tauri control panel. It stops the
+daemon on Ctrl-C only if it started it; an already-running daemon is left alone.
+
+
 ### Use it
 
 The daemon renders on a background layer surface; the CLI talks to it over the session socket.
