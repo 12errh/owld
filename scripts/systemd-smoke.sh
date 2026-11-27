@@ -36,8 +36,15 @@ UNIT
 
 systemctl daemon-reload
 systemctl start owld-smoke.service
-for _ in $(seq 1 50); do [ -S "$socket" ] && break; sleep 0.1; done
-[ -S "$socket" ] || { echo "FAIL: daemon did not create $socket" >&2; exit 1; }
+# A cold CI runner can take several seconds to initialise wgpu before the IPC
+# socket exists, so wait 30 s and print the unit's own diagnostics on failure.
+for _ in $(seq 1 300); do [ -S "$socket" ] && break; sleep 0.1; done
+[ -S "$socket" ] || {
+  echo "FAIL: daemon did not create $socket" >&2
+  systemctl status owld-smoke.service --no-pager >&2 || true
+  journalctl -u owld-smoke.service --no-pager -n 50 >&2 || true
+  exit 1
+}
 
 mode=$(stat -c '%a' "$socket")
 [ "$mode" = "600" ] || { echo "FAIL: socket mode is $mode, expected 600" >&2; exit 1; }

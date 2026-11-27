@@ -567,13 +567,13 @@ fn clear_wallpaper_on(socket: &Path, output: Option<&str>) -> Result<Vec<String>
 
 fn governor_from(socket: &Path) -> Result<GovernorView, IpcError> {
     let reply = with_daemon(socket, |client| {
-        client.call(owld_ipc::protocol::method::GOVERNOR_POLICY, serde_json::json!({}))
+        client.call(
+            owld_ipc::protocol::method::GOVERNOR_POLICY,
+            serde_json::json!({}),
+        )
     })?;
     Ok(GovernorView {
-        policies: reply["policies"]
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+        policies: reply["policies"].as_object().cloned().unwrap_or_default(),
         eco_mode: reply["eco_mode"].as_bool().unwrap_or(false),
         focused: reply["focused"].as_str().map(str::to_string),
         on_battery: reply["on_battery"].as_bool(),
@@ -1281,7 +1281,10 @@ async fn playlist_status() -> Result<serde_json::Value, IpcError> {
     let socket = daemon_socket()?;
     run_blocking(move || {
         with_daemon(&socket, |client| {
-            client.call(owld_ipc::protocol::method::PLAYLIST_STATUS, serde_json::json!({}))
+            client.call(
+                owld_ipc::protocol::method::PLAYLIST_STATUS,
+                serde_json::json!({}),
+            )
         })
     })
     .await
@@ -1350,7 +1353,9 @@ fn spawn_tray_call(action: &'static str, output: Option<String>) {
             }
         };
         let result = match action {
-            "pause" | "auto" => governor_override_on(&socket, action, output.as_deref()).map(|_| ()),
+            "pause" | "auto" => {
+                governor_override_on(&socket, action, output.as_deref()).map(|_| ())
+            }
             "next" | "random" => with_daemon(&socket, |client| {
                 client.call(
                     owld_ipc::protocol::method::PLAYLIST_NEXT,
@@ -2033,8 +2038,7 @@ mod tests {
         assert_eq!(preview.size, [512, 512]);
         assert_eq!(preview.format, "png");
         assert_eq!(
-            preview.data_url,
-            "data:image/png;base64,iVBORw0KGgo=",
+            preview.data_url, "data:image/png;base64,iVBORw0KGgo=",
             "the webview can only show bytes inlined into the document"
         );
 
@@ -2089,7 +2093,10 @@ mod tests {
 
         let reopened = shader_params_get_from(&socket, "aurora").expect("get");
         assert_eq!(reopened.values["speed"]["value"], json!(2.5));
-        assert_eq!(reopened.values["tint"]["value"], json!([0.2, 0.4, 0.8, 1.0]));
+        assert_eq!(
+            reopened.values["tint"]["value"],
+            json!([0.2, 0.4, 0.8, 1.0])
+        );
     }
 
     #[test]
