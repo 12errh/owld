@@ -1,7 +1,7 @@
 {
   "name": "owld-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "OWLD desktop app — the GUI client for the owld daemon (disposable: closing it frees all of its memory).",
   "scripts": {
@@ -14,6 +14,8 @@
     "tauri:build": "tauri build"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.0",
+    "@fontsource/instrument-serif": "^5.3.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-autostart": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",

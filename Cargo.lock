@@ -1531,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "owlctl"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "owld-core",
@@ -1541,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "owld"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "image",
@@ -1565,7 +1565,7 @@ dependencies = [
 
 [[package]]
 name = "owld-bench"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "owld-ipc",
  "serde",
@@ -1574,7 +1574,7 @@ dependencies = [
 
 [[package]]
 name = "owld-core"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -1586,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "owld-ipc"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "owld-media"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "lz4_flex",
@@ -1609,7 +1609,7 @@ dependencies = [
 
 [[package]]
 name = "owld-render"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "calloop",
  "calloop-wayland-source",
@@ -1626,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "owld-shell-caelestia"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "owld-core",
  "owld-shell-hyprland",
@@ -1635,7 +1635,7 @@ dependencies = [
 
 [[package]]
 name = "owld-shell-generic"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "owld-core",
  "smithay-client-toolkit",
@@ -1645,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "owld-shell-hyprland"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "owld-core",
  "serde",

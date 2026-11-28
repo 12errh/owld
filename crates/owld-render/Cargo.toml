@@ -12,7 +12,7 @@ image = { version = "0.25.9", default-features = false, features = ["png"] }
 pollster = "1.0.1"
 thiserror = { workspace = true }
 wgpu = "26.0.1"
-owld-core = { path = "../owld-core", version = "0.4.0" }
+owld-core = { path = "../owld-core", version = "1.0.0" }
 
 # Wayland client stack for the layer-shell presenter (P1). These versions are the
 # combination the studied reference engines (wallr, phonto) build against, so the

@@ -1,7 +1,7 @@
 [package]
 name = "owld-app"
 description = "OWLD desktop app — Tauri v2 GUI client for the owld daemon."
-version = "0.1.0"
+version = "1.0.0"
 # Desktop-only by design (Hyprland + Caelestia are the launch targets), so this
 # crate is a plain binary: no `staticlib`/`cdylib` mobile entry point.
 edition = "2024"

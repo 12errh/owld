@@ -41,7 +41,8 @@ import {
   type StatsView,
   type TransitionRequest,
 } from "./ipc";
-import { t, tList } from "./i18n";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { t, tList, type StringKey } from "./i18n";
 
 // GUI v1 (IMPLEMENTATION-PLAN Phase 2): a library grid with thumbnails, per-output
 // assignment, a transition picker, and apply-all — still the "simple UI" contract of
@@ -59,11 +60,42 @@ import { t, tList } from "./i18n";
  * "not asked yet", which is an absent key). */
 const NO_THUMBNAIL = "";
 
+/** The rail mirrors the real, rendered sections; it never advertises a page that
+ * does not exist. */
+const NAV_ITEMS: {
+  id: "wallpapers" | "performance" | "settings" | "about";
+  label: StringKey;
+  icon: IconName;
+}[] = [
+  { id: "wallpapers", label: "navWallpapers", icon: "grid" },
+  { id: "performance", label: "navPerformance", icon: "gauge" },
+  { id: "settings", label: "navSettings", icon: "sliders" },
+  { id: "about", label: "navAbout", icon: "info" },
+];
+
+type TabId = (typeof NAV_ITEMS)[number]["id"];
+
+function kindLabel(kind: string): string {
+  if (kind === "animated-image") return t("kindAnimated");
+  if (kind === "video") return t("kindVideo");
+  if (kind === "shader") return t("kindShader");
+  return t("kindStill");
+}
+
+function kindIcon(kind?: string | null): IconName {
+  if (kind === "video") return "video";
+  if (kind === "shader") return "sparkles";
+  if (kind === "animated-image") return "play";
+  return "image";
+}
+
 export default function App() {
   const [status, setStatus] = useState<DaemonStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<IpcFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<TabId>("wallpapers");
+  const viewport = useRef<HTMLElement>(null);
 
   const [outputs, setOutputs] = useState<OutputsView | null>(null);
   const [stats, setStats] = useState<StatsView | null>(null);
@@ -288,126 +320,173 @@ export default function App() {
 
   const canAssign = selected !== null && !busy;
 
+  const focusedOutput =
+    outputs?.outputs.find((output) => output.focused) ??
+    outputs?.outputs[0] ??
+    null;
+  const focusedRow =
+    stats?.stats.find((row) => row.output === focusedOutput?.name) ?? null;
+  const currentItem =
+    selected ??
+    page?.items.find((item) => item.reference === focusedOutput?.wallpaper) ??
+    null;
+  const currentThumb = currentItem ? thumbnails[currentItem.id] : undefined;
+  const memory =
+    stats?.rss_bytes != null
+      ? `${(stats.rss_bytes / 1024 / 1024).toFixed(1)} MiB`
+      : "—";
+
+  const toggleCurrent = () => {
+    if (!focusedOutput || !focusedRow || focusedRow.kind === "static-image") {
+      return;
+    }
+    void sendPlayback(
+      focusedOutput.name,
+      focusedRow.playing ? "pause" : "play",
+    );
+  };
+
+  useEffect(() => {
+    window.history.scrollRestoration = "manual";
+    viewport.current?.scrollTo({ top: 0 });
+  }, [tab]);
+
+  const windowHandle = getCurrentWindow();
+
   return (
-    <main className="app">
-      <header className="app__header">
-        <h1 className="app__title">{t("appTitle")}</h1>
-        <p className="app__tagline">{t("appTagline")}</p>
-      </header>
+    <div className="stage">
+      <div className="shell">
+        <aside className="rail">
+          <div className="rail__brand">
+            <span className="rail__mark" aria-hidden="true">
+              <svg viewBox="0 0 48 30">
+                <path d="M2 15C7 7 12 4 18 4c4 0 6 3 6 7 0-4 2-7 6-7 6 0 11 3 16 11-5 8-10 11-16 11-4 0-6-3-6-7 0 4-2 7-6 7C12 26 7 23 2 15Z" />
+                <circle cx="14" cy="15" r="4.2" />
+                <circle cx="34" cy="15" r="4.2" />
+              </svg>
+            </span>
+            <strong>{t("appTitle")}</strong>
+          </div>
 
-      <section className="status" aria-live="polite">
-        <StatusLine status={status} busy={busy} />
-        {status && !status.connected && (
-          <p className="status__hint">{t("statusHintDisconnected")}</p>
-        )}
-        <button
-          type="button"
-          className="status__refresh"
-          onClick={() => void refresh()}
-          disabled={busy}
-        >
-          {busy ? t("refreshing") : t("refresh")}
-        </button>
-      </section>
+          <nav className="rail__nav" aria-label={t("navLabel")}>
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={
+                  tab === item.id
+                    ? "rail__link rail__link--active"
+                    : "rail__link"
+                }
+                aria-current={tab === item.id ? "page" : undefined}
+                onClick={() => setTab(item.id)}
+              >
+                <Icon name={item.icon} />
+                <span>{t(item.label)}</span>
+              </button>
+            ))}
+          </nav>
 
-      {failure && (
+          <div className="rail__foot">
+            <StatusLine status={status} busy={busy} />
+            {status && !status.connected && (
+              <p className="status__hint">{t("statusHintDisconnected")}</p>
+            )}
+            <button
+              type="button"
+              className="rail__refresh"
+              onClick={() => void refresh()}
+              disabled={busy}
+            >
+              <Icon name="refresh" />
+              {busy ? t("refreshing") : t("refresh")}
+            </button>
+            {status?.connected && (
+              <p className="rail__meta">
+                v{status.server_version ?? "—"}
+                <span aria-hidden="true">/</span>
+                {status.schema ?? "—"}
+              </p>
+            )}
+          </div>
+        </aside>
+
+        <main className="app" ref={viewport}>
+          <div className="chrome">
+            <div className="chrome__drag" data-tauri-drag-region />
+            <button
+              type="button"
+              className="chrome__button"
+              aria-label={t("windowMinimize")}
+              title={t("windowMinimize")}
+              onClick={() => void windowHandle.minimize()}
+            >
+              <Icon name="minimize" />
+            </button>
+            <button
+              type="button"
+              className="chrome__button"
+              aria-label={t("windowMaximize")}
+              title={t("windowMaximize")}
+              onClick={() => void windowHandle.toggleMaximize()}
+            >
+              <Icon name="maximize" />
+            </button>
+            <button
+              type="button"
+              className="chrome__button chrome__button--close"
+              aria-label={t("windowClose")}
+              title={t("windowClose")}
+              onClick={() => void windowHandle.close()}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        {failure && (
         <p className="alert alert--error" role="alert">
           {t("failureLabel")}: <code>{failure.code}</code> — {failure.message}
         </p>
       )}
       {notice && <p className="alert alert--ok">{notice}</p>}
 
+      {status === null && <p className="loading">{t("refreshing")}</p>}
+
+      {status !== null && !status.connected && (
+        <section className="offline">
+          <p className="offline__index">00</p>
+          <h2 className="offline__title">{t("offlineTitle")}</h2>
+          <p className="offline__body">{t("offlineBody")}</p>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => void refresh()}
+            disabled={busy}
+          >
+            <Icon name="refresh" />
+            {busy ? t("refreshing") : t("refresh")}
+          </button>
+        </section>
+      )}
+
       {/* `status && status.connected` rather than a `connected` boolean: the direct
           check is what lets TypeScript narrow `status` for everything below. */}
       {status && status.connected && (
         <>
-          <section className="panel">
-            <h2 className="panel__title">{t("outputsTitle")}</h2>
-            {outputs === null ? (
-              <p className="panel__empty">{t("outputsUnavailable")}</p>
-            ) : outputs.outputs.length === 0 ? (
-              <p className="panel__empty">{t("outputsNone")}</p>
-            ) : (
-              <ul className="list">
-                {outputs.outputs.map((output) => (
-                  <li key={output.name} className="list__row">
-                    <div className="list__main">
-                      <span className="list__name">
-                        {output.name} · {output.width}×{output.height}
-                        {output.focused ? ` · ${t("focusedBadge")}` : ""}
-                      </span>
-                      <span className="list__sub">
-                        {output.wallpaper
-                          ? `${t("wallpaperLabel")}: ${output.wallpaper}`
-                          : t("wallpaperNone")}
-                      </span>
-                      {output.recorded && (
-                        <span className="list__sub">
-                          {t("recordedLabel")}: {output.recorded} —{" "}
-                          {t("recordedHint")}
-                        </span>
-                      )}
-                      <span className="list__sub">
-                        {t("stateLabel")}: {output.state}
-                      </span>
-                      {output.error && (
-                        <span className="list__sub list__sub--error">
-                          {output.error}
-                        </span>
-                      )}
-                    </div>
-                    <div className="list__actions">
-                      <button
-                        type="button"
-                        className="button button--primary"
-                        title={t("assignHereHint")}
-                        disabled={!canAssign}
-                        onClick={() => void applySelected([output.name])}
-                      >
-                        {t("assignHere")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button"
-                        disabled={busy || !output.wallpaper}
-                        onClick={() =>
-                          void run(async () => {
-                            const cleared = await clearWallpaper(output.name);
-                            return cleared.length > 0
-                              ? `${t("clearedLabel")}: ${cleared.join(", ")}`
-                              : t("clearNothing");
-                          })
-                        }
-                      >
-                        {t("clear")}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {outputs && outputs.paused && (
-              <p className="panel__note">{t("governorPaused")}</p>
-            )}
-          </section>
+          {tab === "wallpapers" && (
+            <>
+              <header className="hero">
+                <p className="hero__kicker">{t("heroKicker")}</p>
+                <h1 className="hero__title">
+                  {t("heroLead")}
+                  <br />
+                  <em>{t("heroAccent")}</em>
+                </h1>
+                <p className="hero__tagline">{t("heroTagline")}</p>
+              </header>
 
-          <StatsPanel
-            stats={stats}
-            busy={busy}
-            onRefresh={() => void refreshStats()}
-            onCommand={(output, command) => void sendPlayback(output, command)}
-          />
+          <section className="panel panel--library">
+            <div className="browser">
 
-          <ShellCard
-            shell={shell}
-            busy={busy}
-            onPatch={(patch) => void applyShellPatch(patch)}
-          />
-
-          <section className="panel">
-            <h2 className="panel__title">{t("libraryTitle")}</h2>
-
-            <div className="panel__actions">
               <form
                 className="search"
                 onSubmit={(event) => {
@@ -423,8 +502,13 @@ export default function App() {
                   placeholder={t("librarySearchPlaceholder")}
                   onChange={(event) => setFilterInput(event.target.value)}
                 />
-                <button type="submit" className="button" disabled={loadingLibrary}>
-                  {t("librarySearchPlaceholder")}
+                <button
+                  type="submit"
+                  className="icon-button"
+                  aria-label={t("librarySearchPlaceholder")}
+                  disabled={loadingLibrary}
+                >
+                  <Icon name="search" />
                 </button>
               </form>
 
@@ -447,37 +531,6 @@ export default function App() {
                 </select>
               </label>
 
-              <label className="field">
-                <span className="field__label">{t("transitionLabel")}</span>
-                <select
-                  className="field__control"
-                  value={transitionName}
-                  disabled={(status?.transitions.length ?? 0) === 0}
-                  onChange={(event) => setTransitionName(event.target.value)}
-                >
-                  {(status?.transitions ?? []).map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="field">
-                <span className="field__label">{t("transitionDuration")}</span>
-                <input
-                  className="field__control field__control--number"
-                  type="number"
-                  min={0}
-                  max={5000}
-                  step={50}
-                  value={transitionDuration}
-                  onChange={(event) =>
-                    setTransitionDuration(Number(event.target.value) || 0)
-                  }
-                />
-              </label>
-
               <button
                 type="button"
                 className="button"
@@ -492,28 +545,124 @@ export default function App() {
               <p className="panel__note">{t("transitionUnavailable")}</p>
             )}
 
-            <p className="panel__note">
-              {t("libraryRootsLabel")}:{" "}
-              {page && page.roots.length > 0
-                ? page.roots.join(", ")
-                : t("libraryNoRoots")}
-            </p>
+            {page && page.roots.length === 0 && (
+              <p className="panel__note">{t("libraryNoRoots")}</p>
+            )}
 
-            <div className="selection">
-              <span className="selection__text">
-                {selected
-                  ? `${t("selectionLabel")}: ${selected.name}`
-                  : t("selectionNone")}
-              </span>
-              <button
-                type="button"
-                className="button button--primary"
-                disabled={!canAssign}
-                onClick={() => void applySelected([])}
-              >
-                {t("applyAll")}
-              </button>
-            </div>
+            <aside className="inspector">
+              <p className="inspector__eyebrow">
+                <span className="dot" aria-hidden="true" />
+                {selected ? t("selectionLabel") : t("currentWallpaper")}
+              </p>
+
+              <div className="inspector__preview">
+                {currentThumb ? (
+                  <img src={currentThumb} alt="" />
+                ) : (
+                  <span className="inspector__placeholder">
+                    <Icon name="monitor" />
+                  </span>
+                )}
+              </div>
+
+              <h3 className="inspector__name">
+                {currentItem?.name ??
+                  focusedOutput?.wallpaper ??
+                  t("wallpaperNone")}
+              </h3>
+              <p className="inspector__kind">
+                <Icon name={kindIcon(currentItem?.kind ?? focusedRow?.kind)} />
+                {currentItem?.kind
+                  ? kindLabel(currentItem.kind)
+                  : focusedRow?.kind
+                    ? kindLabel(focusedRow.kind)
+                    : t("none")}
+              </p>
+
+              <div className="inspector__rule" />
+
+              <p className="inspector__label">{t("controlsLabel")}</p>
+              <div className="inspector__controls">
+                <button
+                  type="button"
+                  className="inspector__button"
+                  disabled={
+                    busy ||
+                    !focusedOutput ||
+                    !focusedRow ||
+                    focusedRow.kind === "static-image"
+                  }
+                  onClick={toggleCurrent}
+                >
+                  <Icon name={focusedRow?.playing ? "pause" : "play"} />
+                  {focusedRow?.playing ? t("playbackPause") : t("playbackPlay")}
+                </button>
+                <button
+                  type="button"
+                  className="inspector__gear"
+                  aria-label={t("navPerformance")}
+                  title={t("navPerformance")}
+                  onClick={() => setTab("performance")}
+                >
+                  <Icon name="gear" />
+                </button>
+              </div>
+
+              <p className="inspector__label">{t("performanceLabel")}</p>
+              <dl className="inspector__stats">
+                <div>
+                  <dt>{t("memoryLabel")}</dt>
+                  <dd>{memory}</dd>
+                </div>
+                <div>
+                  <dt>{t("fpsLabel")}</dt>
+                  <dd>
+                    {focusedRow?.fps != null
+                      ? focusedRow.fps.toFixed(1)
+                      : t("stillLabel")}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="inspector__rule" />
+              <p className="inspector__state">
+                <span
+                  className={
+                    focusedOutput?.state === "playing"
+                      ? "dot dot--live"
+                      : "dot"
+                  }
+                  aria-hidden="true"
+                />
+                {focusedOutput?.state ?? t("daemonDisconnected")}
+              </p>
+
+              <div className="inspector__actions">
+                <button
+                  type="button"
+                  className="button button--primary inspector__apply"
+                  disabled={!canAssign}
+                  onClick={() => void applySelected([])}
+                >
+                  {t("applyAll")}
+                </button>
+                <button
+                  type="button"
+                  className="button button--quiet inspector__clear"
+                  disabled={busy || !focusedOutput?.wallpaper}
+                  onClick={() =>
+                    void run(async () => {
+                      const cleared = await clearWallpaper(focusedOutput?.name);
+                      return cleared.length > 0
+                        ? `${t("clearedLabel")}: ${cleared.join(", ")}`
+                        : t("clearNothing");
+                    })
+                  }
+                >
+                  {t("clear")}
+                </button>
+              </div>
+            </aside>
 
             {page === null ? (
               <p className="panel__empty">{t("libraryEmpty")}</p>
@@ -553,13 +702,18 @@ export default function App() {
                                 loading="lazy"
                               />
                             )}
+                            {selected?.id === item.id && (
+                              <span className="card__tick" aria-hidden="true">
+                                <Icon name="check" />
+                              </span>
+                            )}
                           </span>
                           <span className="card__name" title={item.path}>
                             {item.name}
                           </span>
                           <span className="card__meta">
                             {Math.max(1, Math.round(item.bytes / 1024))} KiB ·{" "}
-                            {item.kind}
+                            {kindLabel(item.kind)}
                           </span>
                         </button>
                       </li>
@@ -570,11 +724,12 @@ export default function App() {
                 <div className="pager">
                   <button
                     type="button"
-                    className="button"
+                    className="icon-button"
+                    aria-label={t("previousPage")}
                     disabled={loadingLibrary || page.page <= 1}
                     onClick={() => void loadLibrary({ page: page.page - 1 })}
                   >
-                    {t("previousPage")}
+                    <Icon name="arrow-left" />
                   </button>
                   <span className="pager__label">
                     {t("pageLabel")} {page.page} {t("ofLabel")}{" "}
@@ -582,24 +737,206 @@ export default function App() {
                   </span>
                   <button
                     type="button"
-                    className="button"
+                    className="icon-button"
+                    aria-label={t("nextPage")}
                     disabled={loadingLibrary || Number(page.page) >= Number(page.pages)}
                     onClick={() => void loadLibrary({ page: page.page + 1 })}
                   >
-                    {t("nextPage")}
+                    <Icon name="arrow-right" />
                   </button>
                 </div>
               </>
             )}
           </section>
+            </>
+          )}
 
-          <GovernorCard />
+          {tab === "settings" && (
+            <>
+              <header className="page-head">
+                <p className="page-head__kicker">{t("navSettings")}</p>
+                <h1 className="page-head__title">{t("settingsHeading")}</h1>
+                <p className="page-head__sub">{t("settingsBlurb")}</p>
+              </header>
 
-          <PlaylistCard />
+              <section className="panel panel--defaults">
+                <div className="panel__heading">
+                  <div className="section__title">
+                    <h2 className="panel__title">{t("defaultsTitle")}</h2>
+                  </div>
+                  <p className="section__meta">{t("defaultsHint")}</p>
+                </div>
+                <div className="settings-grid">
+                  <label className="field">
+                    <span className="field__label">{t("transitionLabel")}</span>
+                    <select
+                      className="field__control"
+                      value={transitionName}
+                      disabled={(status?.transitions.length ?? 0) === 0}
+                      onChange={(event) => setTransitionName(event.target.value)}
+                    >
+                      {(status?.transitions ?? []).map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field__label">{t("transitionDuration")}</span>
+                    <input
+                      className="field__control field__control--number"
+                      type="number"
+                      min={0}
+                      max={5000}
+                      step={50}
+                      value={transitionDuration}
+                      onChange={(event) =>
+                        setTransitionDuration(Number(event.target.value) || 0)
+                      }
+                    />
+                  </label>
+                </div>
+                {(status?.transitions.length ?? 0) === 0 && (
+                  <p className="panel__note">{t("transitionUnavailable")}</p>
+                )}
+              </section>
 
-          <ShaderGallery busy={busy} onApply={(id) => void applyShader(id)} />
+          <section className="panel" id="outputs">
+            <div className="panel__heading">
+              <div className="section__title">
+                <h2 className="panel__title">{t("outputsTitle")}</h2>
+              </div>
+              <p className="section__meta">
+                {outputs ? outputs.outputs.length : "—"}
+                {outputs?.paused ? ` · ${t("governorPaused")}` : ""}
+              </p>
+            </div>
 
-          <section className="details">
+            {outputs === null ? (
+              <p className="panel__empty">{t("outputsUnavailable")}</p>
+            ) : outputs.outputs.length === 0 ? (
+              <p className="panel__empty">{t("outputsNone")}</p>
+            ) : (
+              <div className="outputs">
+                {outputs.outputs.map((output) => (
+                  <article className="output" key={output.name}>
+                    <div className="output__head">
+                      <Icon name="monitor" />
+                      <div className="output__id">
+                        <h3>{output.name}</h3>
+                        <p>
+                          {output.width}×{output.height}
+                          {output.focused ? ` · ${t("focusedBadge")}` : ""}
+                        </p>
+                      </div>
+                      <span className="pill">{output.state}</span>
+                    </div>
+
+                    <dl className="output__facts">
+                      <div>
+                        <dt>{t("wallpaperLabel")}</dt>
+                        <dd title={output.wallpaper ?? undefined}>
+                          {output.wallpaper ?? t("wallpaperNone")}
+                        </dd>
+                      </div>
+                      {output.recorded && (
+                        <div>
+                          <dt>{t("recordedLabel")}</dt>
+                          <dd title={t("recordedHint")}>{output.recorded}</dd>
+                        </div>
+                      )}
+                    </dl>
+
+                    {output.error && (
+                      <p className="output__error">{output.error}</p>
+                    )}
+
+                    <div className="output__actions">
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        title={t("assignHereHint")}
+                        disabled={!canAssign}
+                        onClick={() => void applySelected([output.name])}
+                      >
+                        {t("assignHere")}
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--quiet"
+                        disabled={busy || !output.wallpaper}
+                        onClick={() =>
+                          void run(async () => {
+                            const cleared = await clearWallpaper(output.name);
+                            return cleared.length > 0
+                              ? `${t("clearedLabel")}: ${cleared.join(", ")}`
+                              : t("clearNothing");
+                          })
+                        }
+                      >
+                        {t("clear")}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+              <ShellCard
+                shell={shell}
+                busy={busy}
+                onPatch={(patch) => void applyShellPatch(patch)}
+              />
+            </>
+          )}
+
+          {tab === "performance" && (
+            <>
+              <header className="page-head">
+                <p className="page-head__kicker">{t("navPerformance")}</p>
+                <h1 className="page-head__title">{t("performanceHeading")}</h1>
+                <p className="page-head__sub">{t("performanceBlurb")}</p>
+              </header>
+              <GovernorCard />
+              <StatsPanel
+                stats={stats}
+                busy={busy}
+                onRefresh={() => void refreshStats()}
+                onCommand={(output, command) =>
+                  void sendPlayback(output, command)
+                }
+              />
+            </>
+          )}
+
+          {tab === "wallpapers" && (
+            <>
+              <hr className="rule" />
+              <ShaderGallery busy={busy} onApply={(id) => void applyShader(id)} />
+              <PlaylistCard />
+            </>
+          )}
+
+          {tab === "about" && (
+            <>
+              <header className="page-head">
+                <p className="page-head__kicker">{t("navAbout")}</p>
+                <h1 className="page-head__title">{t("aboutHeading")}</h1>
+                <p className="page-head__sub">{t("aboutBlurb")}</p>
+              </header>
+          <section className="panel">
+            <div className="panel__heading">
+              <div className="section__title">
+                <h2 className="panel__title">{t("capabilitiesTitle")}</h2>
+              </div>
+              <p className="section__meta">
+                {status.server_version ?? "—"} · {status.schema ?? "—"}
+              </p>
+            </div>
+
+            <section className="details">
             <Detail label={t("versionLabel")} value={status.server_version ?? "—"} />
             <Detail label={t("schemaLabel")} value={status.schema ?? "—"} />
             <Detail label={t("socketLabel")} value={status.socket_path} mono />
@@ -633,11 +970,159 @@ export default function App() {
               </ul>
             </section>
           )}
+          </section>
+            </>
+          )}
         </>
       )}
 
-      <p className="placeholder__note">{t("disposableNote")}</p>
-    </main>
+        <p className="app__foot">{t("disposableNote")}</p>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+type IconName =
+  | "refresh"
+  | "search"
+  | "check"
+  | "arrow-left"
+  | "arrow-right"
+  | "monitor"
+  | "minimize"
+  | "maximize"
+  | "close"
+  | "grid"
+  | "gauge"
+  | "sliders"
+  | "info"
+  | "image"
+  | "video"
+  | "sparkles"
+  | "play"
+  | "pause"
+  | "gear";
+
+/** No icon font: a small set of inline strokes, sized by CSS. */
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg
+      className="icon"
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {name === "refresh" && (
+        <>
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <path d="M21 3v6h-6" />
+        </>
+      )}
+      {name === "search" && (
+        <>
+          <circle cx="11" cy="11" r="7" />
+          <path d="m21 21-4.35-4.35" />
+        </>
+      )}
+      {name === "check" && <path d="M20 6 9 17l-5-5" />}
+      {name === "arrow-left" && (
+        <>
+          <path d="M19 12H5" />
+          <path d="m12 19-7-7 7-7" />
+        </>
+      )}
+      {name === "arrow-right" && (
+        <>
+          <path d="M5 12h14" />
+          <path d="m12 5 7 7-7 7" />
+        </>
+      )}
+      {name === "monitor" && (
+        <>
+          <rect x="2" y="3" width="20" height="14" rx="2" />
+          <path d="M8 21h8" />
+          <path d="M12 17v4" />
+        </>
+      )}
+      {name === "minimize" && <path d="M5 12h14" />}
+      {name === "maximize" && <rect x="4" y="4" width="16" height="16" rx="2" />}
+      {name === "close" && (
+        <>
+          <path d="m6 6 12 12" />
+          <path d="M18 6 6 18" />
+        </>
+      )}
+      {name === "grid" && (
+        <>
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </>
+      )}
+      {name === "gauge" && (
+        <>
+          <path d="M12 21a9 9 0 1 1 9-9" />
+          <path d="M12 12l4-4" />
+          <circle cx="12" cy="12" r="1.4" />
+        </>
+      )}
+      {name === "sliders" && (
+        <>
+          <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+          <circle cx="16" cy="6" r="2" />
+          <circle cx="10" cy="12" r="2" />
+          <circle cx="18" cy="18" r="2" />
+        </>
+      )}
+      {name === "info" && (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5" />
+          <path d="M12 8h.01" />
+        </>
+      )}
+      {name === "image" && (
+        <>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <circle cx="9" cy="10" r="1.6" />
+          <path d="m4 18 5-5 4 4 3-3 4 4" />
+        </>
+      )}
+      {name === "video" && (
+        <>
+          <rect x="3" y="6" width="12" height="12" rx="2" />
+          <path d="m15 10 6-3v10l-6-3" />
+        </>
+      )}
+      {name === "sparkles" && (
+        <>
+          <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z" />
+          <path d="M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8Z" />
+        </>
+      )}
+      {name === "play" && <path d="M8 5v14l11-7Z" />}
+      {name === "pause" && (
+        <>
+          <path d="M9 5v14" />
+          <path d="M15 5v14" />
+        </>
+      )}
+      {name === "gear" && (
+        <>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" />
+        </>
+      )}
+    </svg>
   );
 }
 
@@ -731,8 +1216,13 @@ function ShaderGallery({
   };
 
   return (
-    <section className="panel">
-      <h2 className="panel__title">{t("shadersTitle")}</h2>
+    <section className="panel" id="shaders" data-section>
+      <div className="panel__heading">
+        <div className="section__title">
+          <h2 className="panel__title">{t("shadersTitle")}</h2>
+        </div>
+        <p className="section__meta">{packs ? packs.length : "—"}</p>
+      </div>
       {error && <p className="panel__note list__sub--error">{error}</p>}
       {packs === null ? (
         <p className="panel__empty">{t("shadersLoading")}</p>
@@ -936,16 +1426,20 @@ function StatsPanel({
   onCommand: (output: string, command: PlaybackCommand) => void;
 }) {
   return (
-    <section className="panel">
+    <section className="panel" id="playback" data-section>
       <div className="panel__heading">
-        <h2 className="panel__title">{t("statsTitle")}</h2>
+        <div className="section__title">
+          <h2 className="panel__title">{t("statsTitle")}</h2>
+        </div>
         <button
           type="button"
-          className="button"
+          className="icon-button"
+          title={busy ? t("statsRefreshing") : t("statsRefresh")}
+          aria-label={busy ? t("statsRefreshing") : t("statsRefresh")}
           disabled={busy}
           onClick={onRefresh}
         >
-          {busy ? t("statsRefreshing") : t("statsRefresh")}
+          <Icon name="refresh" />
         </button>
       </div>
       {stats === null ? (
@@ -1008,8 +1502,12 @@ function PlaybackRow({
         <div className="stats-row__title">
           <strong>{row.output}</strong>
           <span className={`badge badge--${row.decode || "unknown"}`}>{decode}</span>
-          <span className="stats-row__state">
-            {row.playing ? "▶" : row.held ? "Ⅱ" : "·"}
+          <span className={row.playing ? "live live--on" : "live"}>
+            {row.playing
+              ? t("playbackPlaying")
+              : row.held
+                ? t("playbackHeld")
+                : t("playbackIdle")}
           </span>
         </div>
         <div className="stats-row__meta">
@@ -1123,8 +1621,12 @@ function ShellCard({
 
   if (shell === null) {
     return (
-      <section className="panel">
-        <h2 className="panel__title">{t("shellTitle")}</h2>
+      <section className="panel" id="shell" data-section>
+        <div className="panel__heading">
+          <div className="section__title">
+            <h2 className="panel__title">{t("shellTitle")}</h2>
+          </div>
+        </div>
         <p className="panel__empty">{t("shellCardUnreachable")}</p>
       </section>
     );
@@ -1132,8 +1634,12 @@ function ShellCard({
 
   if (!shell.connected) {
     return (
-      <section className="panel">
-        <h2 className="panel__title">{t("shellTitle")}</h2>
+      <section className="panel" id="shell" data-section>
+        <div className="panel__heading">
+          <div className="section__title">
+            <h2 className="panel__title">{t("shellTitle")}</h2>
+          </div>
+        </div>
         <p className="panel__empty">{shell.error ?? t("shellCardUnreachable")}</p>
       </section>
     );
@@ -1155,8 +1661,13 @@ function ShellCard({
     shell.mode === "shell-routed" ? t("shellModeShellRouted") : t("shellModeDaemonDrawn");
 
   return (
-    <section className="panel">
-      <h2 className="panel__title">{t("shellTitle")}</h2>
+    <section className="panel" id="shell" data-section>
+      <div className="panel__heading">
+        <div className="section__title">
+          <h2 className="panel__title">{t("shellTitle")}</h2>
+        </div>
+        <p className="section__meta">{shell.backend ?? t("shellNoneSelected")}</p>
+      </div>
 
       <div className="details details--tight">
         <Detail
@@ -1368,9 +1879,11 @@ function GovernorCard() {
   const policies = view ? Object.entries(view.policies) : [];
 
   return (
-    <section className="panel">
+    <section className="panel" id="governor" data-section>
       <div className="panel__head">
-        <h2 className="panel__title">{t("governorTitle")}</h2>
+        <div className="section__title">
+          <h2 className="panel__title">{t("governorTitle")}</h2>
+        </div>
         <div className="row">
           <button
             type="button"
@@ -1477,9 +1990,11 @@ function PlaylistCard() {
   }, []);
 
   return (
-    <section className="panel">
+    <section className="panel" id="playlist" data-section>
       <div className="panel__head">
-        <h2 className="panel__title">{t("playlistTitle")}</h2>
+        <div className="section__title">
+          <h2 className="panel__title">{t("playlistTitle")}</h2>
+        </div>
         <div className="row">
           <button
             type="button"

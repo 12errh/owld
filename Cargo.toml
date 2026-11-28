@@ -19,7 +19,7 @@ members = [
 exclude = ["app/src-tauri"]
 
 [workspace.package]
-version = "0.4.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -27,12 +27,12 @@ repository = "https://github.com/12errh/owld"
 authors = ["OWLD contributors"]
 
 [workspace.dependencies]
-owld-core = { path = "crates/owld-core", version = "0.4.0" }
-owld-ipc = { path = "crates/owld-ipc", version = "0.4.0" }
-owld-media = { path = "crates/owld-media", version = "0.4.0" }
-owld-render = { path = "crates/owld-render", version = "0.4.0" }
-owld-shell-hyprland = { path = "crates/owld-shell-hyprland", version = "0.4.0" }
-owld-shell-caelestia = { path = "crates/owld-shell-caelestia", version = "0.4.0" }
+owld-core = { path = "crates/owld-core", version = "1.0.0" }
+owld-ipc = { path = "crates/owld-ipc", version = "1.0.0" }
+owld-media = { path = "crates/owld-media", version = "1.0.0" }
+owld-render = { path = "crates/owld-render", version = "1.0.0" }
+owld-shell-hyprland = { path = "crates/owld-shell-hyprland", version = "1.0.0" }
+owld-shell-caelestia = { path = "crates/owld-shell-caelestia", version = "1.0.0" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
